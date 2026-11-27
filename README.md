@@ -84,8 +84,8 @@ flowchart LR
 | „Wach bleiben (beim Laden)“ **aus** lassen | Entwickleroptionen – sonst kann das Display nie automatisch ausgehen (die App setzt es zusätzlich selbst auf aus) |
 | Bildschirmsperre auf **Keine** | Einstellungen → Sicherheit → Bildschirmsperre |
 | WLAN/Mobilfunk/Bluetooth aus | wird nicht gebraucht |
-| ADB-Treiber (Windows) | Sony-ADB-Treiber für das Xperia U installieren (Sony Developer World „Xperia U drivers“), dann zeigt `adb devices` das Gerät |
-| Root (nur für die LED-Leiste) | z. B. mit einem für den Bootloader-Status passenden Root-Verfahren; Superuser/SuperSU muss `su` für **Shell** und die App erlauben |
+| ADB-Treiber (Windows) | Windows 11 richtet den Treiber für das Xperia U selbst ein (WinUSB); USB-Debugging an und einmal neu einstecken. Nur wenn `adb devices` leer bleibt: Sony-ADB-Treiber |
+| Root (nur für die LED-Leiste) | ohne Root gehören die LED-Dateien `root` und lassen sich nicht schreiben (auch `pm disable`/`svc wifi` scheitern dann). Root-Verfahren passend zur Firmware (6.1.1.B.1.54, Android 4.0.4) selbst wählen; Superuser muss `su` für **Shell** und die App erlauben, danach Bridge neu starten |
 
 Android 4.0.4 fragt **nicht** nach einer RSA-Freigabe für adb – nach dem Einstecken genügt `adb devices`.
 
@@ -384,7 +384,9 @@ werden dabei gekürzt. Im Web-UI unter „Ausrichtung“ lässt sich Auto/Quer/H
 | 3 s oben links | Android-Einstellungen (Notausgang) |
 
 ### RGB-LED-Leiste
-`/sys/class/leds/{red,green,blue}/brightness` (Namen werden gesucht; was gefunden wurde, steht im Web-UI).
+`/sys/class/leds/<zone>{red,green,blue}/brightness` – die App sucht alle RGB-Zonen und steuert sie gemeinsam
+(Xperia U: `l-key-*`, `m-key-*`, `r-key-*` = links/Mitte/rechts der Leiste; die Lade-LED `pwr-*` bleibt beim System).
+Was gefunden wurde, steht im Web-UI.
 Aktiv: Fortschritt Orange → Cyan → Grün mit sanftem Pulsieren (ohne Task: CPU-Last Grün → Orange → Rot), Idle: langsamer
 Farbverlauf durch die Palette, Alerts: Blinken in der Akzentfarbe. Max-Helligkeit und Nachtmodus einstellbar.
 Ohne Schreibrechte versucht die App einmal selbst `su -c chmod …`; klappt das nicht, bleibt die Leiste aus und das Web-UI

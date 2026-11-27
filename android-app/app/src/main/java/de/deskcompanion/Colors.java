@@ -12,6 +12,7 @@ final class Colors {
     static final int WARN = 0xFFE0A03A;
     static final int BAD = 0xFFD4483B;
     static final int FABLE = 0xFF9775C7;
+    static final int CLAUDE = 0xFFD97757;   // Claude-Orange (Limit-Balken)
 
     private Colors() {}
 

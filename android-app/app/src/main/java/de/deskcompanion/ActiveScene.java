@@ -569,7 +569,8 @@ final class ActiveScene {
         int col = barColor(v, pv);
         float fw = bw * Math.min(100f, v) / 100f;
         if (has && fw > 0.5f) {
-            fill.setColor(a(col));
+            // Balken immer in Claude-Orange, erst am Limit rot; die Ampelfarbe bleibt beim Text "im Plan"/"voraus"
+            fill.setColor(a(v >= 100f ? Colors.BAD : Colors.CLAUDE));
             bar(c, bx, by, fw, bh);
         }
         if (fab != null && fab.valid() && fab.get() > 0.5f && fw > bh) {

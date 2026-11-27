@@ -460,17 +460,12 @@ function spark(canvas, data, color, max) {
   g.strokeStyle = color; g.lineWidth = 1.5; g.stroke();
   g.lineTo(w, h); g.lineTo(0, h); g.closePath(); g.globalAlpha = .15; g.fillStyle = color; g.fill(); g.globalAlpha = 1;
 }
-function barColor(pct, pace, paceOn) {
-  if (pct >= 100) return "var(--bad)";
-  if (paceOn && pace != null) return pct > pace + 1 ? "var(--warn)" : "var(--good)";
-  return pct >= 80 ? "var(--bad)" : pct >= 50 ? "var(--warn)" : "var(--good)";
-}
 function limitBlock(title, w, fable) {
   if (!w) return "";
   const paceOn = cfg && cfg.display.pace_marker;
   const fw = fable != null ? Math.min(fable, 100) * 0.5 : null;
   return `<div class="lim"><div class="top"><b>${w.pct} %</b><span class="pill">${title}</span></div>
-    <div class="bar"><i style="width:${Math.min(100, w.pct)}%;background:${barColor(w.pct, w.pace, paceOn)}"></i>
+    <div class="bar"><i style="width:${Math.min(100, w.pct)}%;background:${w.pct >= 100 ? "var(--bad)" : "#D97757"}"></i>
     ${fw != null && fw > 0 ? `<em style="width:${Math.min(fw, w.pct)}%"></em>` : ""}
     ${paceOn && w.pace != null ? `<u style="left:calc(${w.pace}% - 1px)"></u>` : ""}</div>
     <div class="sub">Reset in ${resetText(w.reset_min)}${paceOn && w.pace != null ? ` · ${w.pct >= 100 ? "am Limit" : w.pct > w.pace + 1 ? "vor dem Plan" : "im Plan"}` : ""}</div></div>`;

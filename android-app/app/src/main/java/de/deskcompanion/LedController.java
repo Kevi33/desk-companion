@@ -45,6 +45,8 @@ final class LedController implements Runnable {
     volatile String names = "";
     volatile Boolean rootOk;
     private File fr, fg, fb;
+    /** Alle RGB-Zonen der Leiste je {rot, grün, blau} (Xperia U: l-/m-/r-key = links/Mitte/rechts). */
+    private File[][] zones = new File[0][];
     private int maxR = 255, maxG = 255, maxB = 255;
     private float cr, cg, cb;
     private int wr = -1, wg = -1, wb = -1;
@@ -180,34 +182,46 @@ final class LedController implements Runnable {
             sb.append(n);
         }
         names = sb.toString();
-        fr = find(base, list, "red");
-        fg = find(base, list, "green");
-        fb = find(base, list, "blue");
-        if (fr == null || fg == null || fb == null) {
+        zones = findZones(base, list);
+        if (zones.length == 0) {
             fr = fg = fb = null;
             status = "nicht gefunden";
             return;
         }
+        fr = zones[0][0];
+        fg = zones[0][1];
+        fb = zones[0][2];
         maxR = readMax(fr);
         maxG = readMax(fg);
         maxB = readMax(fb);
-        Log.i(TAG, "LEDs: " + fr + ", " + fg + ", " + fb);
+        Log.i(TAG, "LEDs: " + zones.length + " Zone(n), erste: " + fr + ", " + fg + ", " + fb);
         if (!writable() && !triedRoot) tryRoot();
         status = writable() ? "ok" : "keine Rechte";
     }
 
-    private static File find(File base, String[] list, String color) {
+    /**
+     * Sucht RGB-Dreiergruppen "<präfix>red/green/blue". Tasten-/Lade-LEDs (pwr, button, kbd) nur, wenn es sonst
+     * nichts gibt – die Lade-LED gehört dem System.
+     */
+    private static File[][] findZones(File base, String[] list) {
+        java.util.Arrays.sort(list);
+        java.util.HashSet<String> all = new java.util.HashSet<String>(java.util.Arrays.asList(list));
+        java.util.ArrayList<File[]> good = new java.util.ArrayList<File[]>();
+        java.util.ArrayList<File[]> other = new java.util.ArrayList<File[]>();
         for (String n : list) {
-            if (n.equals(color)) return new File(new File(base, n), "brightness");
+            if (!n.endsWith("red")) continue;
+            String pre = n.substring(0, n.length() - 3);
+            if (pre.length() > 0 && ":-_".indexOf(pre.charAt(pre.length() - 1)) < 0) continue;
+            if (!all.contains(pre + "green") || !all.contains(pre + "blue")) continue;
+            File[] z = {new File(new File(base, n), "brightness"), new File(new File(base, pre + "green"), "brightness"),
+                    new File(new File(base, pre + "blue"), "brightness")};
+            String l = pre.toLowerCase();
+            boolean sys = l.contains("pwr") || l.contains("power") || l.contains("button") || l.contains("kbd")
+                    || l.contains("charg");
+            (sys ? other : good).add(z);
         }
-        for (String n : list) {
-            String l = n.toLowerCase();
-            if ((l.endsWith(":" + color) || l.endsWith("_" + color) || l.endsWith("-" + color))
-                    && !l.contains("button") && !l.contains("kbd")) {
-                return new File(new File(base, n), "brightness");
-            }
-        }
-        return null;
+        java.util.ArrayList<File[]> use = good.isEmpty() ? other : good;
+        return use.toArray(new File[use.size()][]);
     }
 
     private static int readMax(File brightness) {
@@ -233,7 +247,11 @@ final class LedController implements Runnable {
     }
 
     private boolean writable() {
-        return fr != null && fr.canWrite() && fg.canWrite() && fb.canWrite();
+        if (fr == null) return false;
+        for (File[] z : zones) {
+            if (!z[0].canWrite() || !z[1].canWrite() || !z[2].canWrite()) return false;
+        }
+        return true;
     }
 
     /** Einmaliger Root-Versuch (Superuser-Dialog am Handy). Läuft im LED-Thread, blockiert nur ihn. */
@@ -255,9 +273,11 @@ final class LedController implements Runnable {
         boolean changed = r != wr || g != wg || b != wb;
         if (!changed && now - lastWrite < 1000) return;
         try {
-            writeOne(fr, r * maxR / 255);
-            writeOne(fg, g * maxG / 255);
-            writeOne(fb, b * maxB / 255);
+            for (File[] z : zones) {
+                writeOne(z[0], r * maxR / 255);
+                writeOne(z[1], g * maxG / 255);
+                writeOne(z[2], b * maxB / 255);
+            }
             wr = r;
             wg = g;
             wb = b;
