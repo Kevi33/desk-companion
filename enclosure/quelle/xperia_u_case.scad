@@ -17,7 +17,7 @@
 
 /* [Allgemein] */
 part = "all";            // [all, all_hoch_links, all_hoch_rechts, front, back, back_flat, calibration, diffuser, plate]
-tilt = 65;               // [55:1:80] Neigung Display zum Tisch (alle Standrichtungen)
+tilt = 60;               // [55:1:80] Neigung Display zum Tisch (alle Standrichtungen)
 
 /* [Handy – Sony Xperia U] */
 phone_l = 112.0;
@@ -65,7 +65,17 @@ bar_w = 6;               // Breite der Streben (tragen die Füße)
 /* [Füße] */
 foot_len = 40;           // Aufstandslänge auf dem Tisch
 foot_t = 3.5;            // Dicke der Dreiecke
-foot_x = 27;             // Abstand der Querformat-Füße vom Rand
+foot_x = 27;             // Abstand der Querformat-Füße vom Rand (rechts)
+foot_x_l = 31;           // linker Querformat-Fuß: weiter innen, damit das Kabel daneben Platz hat
+
+/* [USB-Winkelstecker] */
+// Der Micro-USB-Port sitzt an der Unterkante nahe der Hörmuschel (Frontansicht links).
+// Ein 90°-Stecker mit Kabel nach hinten: Kopf ~10,7 mm breit, Knickschutz Ø ~8 mm.
+// Der Stecker drückt die linke untere Rastzunge nach außen, dieser Haken greift also nicht
+// zuverlässig. Der Rückrahmen ist dort deshalb bis zur Kante offen und liegt flach auf;
+// er hält an den zwei oberen Nasen und der rechten unteren Rastzunge.
+usb_cutout = true;
+usb_strip = 0;           // > 0: Reststeg unten im Rahmen stehen lassen (mm)
 
 /* [Hidden] */
 $fn = 40;
@@ -100,7 +110,7 @@ y_cog = ph_y + phone_w / 2;                            // Höhe der Hochformat-F
 tab_bx = px0 + chin_block + 1.5 + tab_w / 2;
 tabs = [[0, tab_bx], [0, CX - tab_bx],
         [1, ph_x + (btn_power[1] + btn_volume[0]) / 2], [1, ph_x + (btn_volume[1] + btn_camera[0]) / 2]];
-assert(foot_x - foot_t / 2 > tab_bx + tab_w / 2 + 1, "Querformat-Fuß kollidiert mit unterem Haken");
+assert(min(foot_x, foot_x_l) - foot_t / 2 > tab_bx + tab_w / 2 + 1, "Querformat-Fuß kollidiert mit unterem Haken");
 assert(hook_p - frame_gap >= 0.5, "Haken greifen zu wenig über den Rahmen");
 
 echo(str("Hülle: ", CX, " x ", CY, " x ", T, " mm"));
@@ -179,13 +189,18 @@ module frame_fvc() {
     translate([0, 0, z_ff]) linear_extrude(frame_t) difference() {
         translate([fx0, fy0]) rrect(fw, fh, max(0.5, corner_r - wall - frame_gap));
         // große Öffnungen: alles außer Rand, zwei senkrechten und einer waagrechten Strebe
-        xs = [fx0 + ring_w, foot_x - bar_w / 2, foot_x + bar_w / 2, CX - foot_x - bar_w / 2,
+        xs = [fx0 + ring_w, foot_x_l - bar_w / 2, foot_x_l + bar_w / 2, CX - foot_x - bar_w / 2,
               CX - foot_x + bar_w / 2, fx0 + fw - ring_w];
         ys = [fy0 + ring_w, y_cog - bar_w / 2, y_cog + bar_w / 2, fy0 + fh - ring_w];
         for (i = [0, 2, 4]) for (j = [0, 2])
             translate([xs[i], ys[j]]) rrect(xs[i + 1] - xs[i], ys[j + 1] - ys[j], 2);
         // unten in der Mitte offen: dort geht das Kabel nach hinten raus
         translate([xs[2], fy0 - 1]) square([xs[3] - xs[2], ring_w + 1 + 2]);
+        // USB-Stecker (links unten): Fach nach unten verlängern, ohne Steg bis durch die Kante
+        if (usb_cutout) {
+            y0 = usb_strip > 0 ? fy0 + usb_strip : fy0 - 1;
+            translate([xs[0], y0]) rrect(xs[1] - xs[0], ys[1] - y0, 1);
+        }
     }
 }
 
@@ -199,7 +214,7 @@ module foot_profile(u0, u1) {
 
 module feet_fvc() {
     // Querformat (Kabel unten): zwei Dreiecke links und rechts
-    for (x = [foot_x, CX - foot_x])
+    for (x = [foot_x_l, CX - foot_x])
         translate([x - foot_t / 2, 0, 0]) rotate([90, 0, 90]) linear_extrude(foot_t) foot_profile(fy0, 50);
     // Hochformat, beide Richtungen: je ein Dreieck an linker und rechter Schmalseite
     portrait_foot();

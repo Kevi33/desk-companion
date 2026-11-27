@@ -19,7 +19,7 @@ Aufgabenstellung. Von Clawdmeter wurden **keine** Assets (Clawd-Figur, Schriften
 |---|---|---|
 | ![Morph](docs/screenshots/display_morph.png) | ![Hochkant](docs/screenshots/display_hochkant.png) | ![Hochkant Matrix](docs/screenshots/display_hochkant_matrix.png) |
 
-| Hülle (65°, Kabel unten) | Rückseite: Klickrahmen + 4 Füße | Hochkant (beide Richtungen) |
+| Hülle (Kabel unten) | Rückseite: Klickrahmen + 4 Füße | Hochkant (beide Richtungen) |
 |---|---|---|
 | ![Gehäuse](docs/screenshots/gehaeuse_front.png) | ![Rückseite](docs/screenshots/gehaeuse_hinten.png) | ![Hochkant](docs/screenshots/gehaeuse_hochkant.png) |
 
@@ -444,12 +444,14 @@ herausheben. Hat das Handy hinten etwas Spiel, einen Streifen Klebeband auf die 
 
 **Rückrahmen und Füße:** Der Rahmen ist fast komplett offen (Rand und drei Streben – man sieht ihn ja nicht). Darauf
 sitzen **vier einzelne Dreiecke**, nicht miteinander verbunden: zwei fürs **Querformat** (Kabel zeigt nach unten) und je
-eins an beiden Schmalseiten fürs **Hochformat** – es kann also auf beiden Schmalseiten stehen. Neigung jeweils 65°.
+eins an beiden Schmalseiten fürs **Hochformat** – es kann also auf beiden Schmalseiten stehen. Neigung jeweils 60° (in der SCAD-Datei `tilt`).
 Die App dreht ihre Anzeige mit (Abschnitt 6).
 
-**Kabel:** Der Stecker sitzt im Kinn, das Kabel geht hinten raus – durch die offene Rahmenmitte oder unten rechts durch
-die Kerbe neben dem rechten Fuß. Am besten passt ein **Micro-USB-Winkelstecker (90°)**, dessen Kabel zur Seite (Richtung
-Mitte) oder nach hinten abgeht. Ein gerader Stecker ist für 13 mm meist zu lang – dann in der SCAD-Datei `chin = 24`
+**Kabel:** Der Micro-USB-Port sitzt an der Unterkante nahe der Hörmuschel – von vorn gesehen links, von hinten rechts.
+Der Stecker sitzt im Kinn, das Kabel geht hinten raus. Am besten passt ein **Micro-USB-Winkelstecker (90°)** mit Kabel
+nach hinten (getestet: Kopf 10,7 mm breit, Knickschutz Ø 8 mm). Der Stecker drückt die linke untere Rastzunge leicht nach
+außen. Deshalb ist der Rückrahmen am Stecker bis zur Kante offen und liegt trotzdem flach auf. Er hält an den zwei
+oberen Nasen und der anderen unteren Rastzunge. Der Fuß neben dem Kabel sitzt 4 mm weiter innen, damit das Kabel Platz hat. Ein gerader Stecker ist für 13 mm meist zu lang – dann in der SCAD-Datei `chin = 24`
 setzen und die STLs neu erzeugen (siehe unten).
 
 ### Maße
