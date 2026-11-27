@@ -421,6 +421,12 @@ OpenSCAD. Alle Teile liegen schon in Druckrichtung, sind geprüft (geschlossene 
 | `3_rueckrahmen_mit_fuessen.stl` | offener Rückrahmen mit 4 Dreiecksfüßen |
 | `optional_rueckrahmen_ohne_fuesse.stl` | Rückrahmen ohne Füße (zum Hinlegen oder für eine Wandhalterung) |
 | `optional_led_lichtleiter.stl` | Lichtleiter für den LED-Schlitz (weißes/transparentes PETG) |
+| `komplett_platte_ohne_schlitz.stl` | wie `komplett_platte.stl`, aber Front **ohne LED-Schlitz** |
+| `2_huelle_ohne_schlitz.stl` | wie `2_huelle.stl`, aber Front **ohne LED-Schlitz** |
+
+**Ohne Root** bleibt die LED-Leiste aus, und der Schlitz zeigt nur das dunkle Band. Dann besser die Varianten
+`…_ohne_schlitz` drucken: Vorne ist nur das Displayfenster offen, Lichtleiter und seitlicher Schlitz entfallen.
+Rückrahmen und Kalibrierblende sind bei beiden Varianten gleich. (In der SCAD-Datei: `led_slot = false`.)
 
 **Hülle:** wie eine Handyhülle – 1,8 mm Wand, 1,6 mm Frontblende, insgesamt nur **116 × 71 × 17 mm**. Das Handy sitzt
 oben, darunter bleiben 13 mm Kinn für den USB-Stecker. Das Displayfenster hat eine 45°-Fase und die Blende überdeckt die

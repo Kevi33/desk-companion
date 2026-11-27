@@ -23,6 +23,8 @@ call :one back        3_rueckrahmen_mit_fuessen
 call :one plate       komplett_platte
 call :one back_flat   optional_rueckrahmen_ohne_fuesse
 call :one diffuser    optional_led_lichtleiter
+call :one front       2_huelle_ohne_schlitz        "-D led_slot=false"
+call :one plate       komplett_platte_ohne_schlitz "-D led_slot=false"
 echo.
 echo Fertig. STL-Dateien liegen in %~dp0..\
 pause
@@ -30,5 +32,5 @@ exit /b 0
 
 :one
 echo Exportiere %2.stl ...
-"%OS%" %BACKEND% -o "..\%2.stl" -D part=\"%1\" xperia_u_case.scad
+"%OS%" %BACKEND% -o "..\%2.stl" -D part=\"%1\" %~3 xperia_u_case.scad
 exit /b 0

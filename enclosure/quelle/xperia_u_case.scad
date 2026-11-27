@@ -42,9 +42,10 @@ corner_r = 3;            // Außenradius
 edge_chamfer = 0.6;      // Fase an der Vorderkante
 disp_overlap = 0.6;      // Blende überdeckt die aktive Fläche je Seite
 window_chamfer = 1.0;    // 45°-Fase am Displayfenster
+led_slot = true;         // false: geschlossene Front ohne LED-Schlitz (z. B. ohne Root -> LEDs bleiben aus)
 led_slot_w = 2.4;        // schmaler Lichtschlitz vorne
 led_slot_len = 40;
-led_side_slot = true;    // LED-Band auch an der Oberkante sichtbar
+led_side_slot = true;    // LED-Band auch an der Oberkante sichtbar (nur mit led_slot)
 cable_notch = true;      // Kerbe unten rechts hinten für das Kabel
 diffuser_pocket = true;
 
@@ -141,16 +142,17 @@ module front_fvc() {
         }
         // Displayfenster (rahmenlos) und Lichtschlitz
         chamfered_hole(win_x0, win_y0, win_w, win_h, 0.6, front_t + 1, min(window_chamfer, front_t - 0.4));
-        chamfered_hole(led_x - led_slot_w / 2, led_y - led_slot_len / 2, led_slot_w, led_slot_len, led_slot_w / 2 - eps,
-                       front_t + 1, min(0.8, front_t - 0.5));
-        if (diffuser_pocket)
+        if (led_slot)
+            chamfered_hole(led_x - led_slot_w / 2, led_y - led_slot_len / 2, led_slot_w, led_slot_len, led_slot_w / 2 - eps,
+                           front_t + 1, min(0.8, front_t - 0.5));
+        if (led_slot && diffuser_pocket)
             translate([led_x - led_slot_w / 2 - 2, led_y - led_slot_len / 2 - 2, front_t - 0.8])
                 cube([led_slot_w + 4, led_slot_len + 4, 1]);
         // Tasten an der Oberkante freistellen (nichts drückt drauf, Power bleibt erreichbar)
         for (b = [btn_power, btn_volume, btn_camera])
             translate([ph_x + b[0] - 1, CY - wall - 1, front_t + 2.2]) cube([b[1] - b[0] + 2, wall + 2, T]);
         // LED-Band seitlich sichtbar
-        if (led_side_slot)
+        if (led_slot && led_side_slot)
             translate([led_x - led_slot_w / 2, CY - wall - 1, front_t + 3]) cube([led_slot_w, wall + 2, phone_t - 5]);
         // Schlitze links/rechts neben den unteren Haken -> federnde Rastzungen
         for (tb = tabs) if (tb[0] == 0)
@@ -221,7 +223,8 @@ module calibration_fvc() {
     difference() {
         linear_extrude(1.2) rrect(CX, CY, corner_r);
         translate([win_x0, win_y0, -1]) linear_extrude(4) rrect(win_w, win_h, 0.6);
-        translate([led_x - led_slot_w / 2, led_y - led_slot_len / 2, -1]) linear_extrude(4) rrect(led_slot_w, led_slot_len, 1.1);
+        if (led_slot)
+            translate([led_x - led_slot_w / 2, led_y - led_slot_len / 2, -1]) linear_extrude(4) rrect(led_slot_w, led_slot_len, 1.1);
         translate([0, 0, 0.6]) linear_extrude(1) difference() {      // Handy-Umriss als Rille
             translate([ph_x - 0.3, ph_y - 0.3]) rrect(phone_l + 0.6, phone_w + 0.6, 5);
             translate([ph_x + 0.3, ph_y + 0.3]) rrect(phone_l - 0.6, phone_w - 0.6, 4.4);

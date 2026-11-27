@@ -9,7 +9,8 @@ BACKEND=""
 "$OS" --help 2>&1 | grep -q backend && BACKEND="--backend=manifold"
 one() {
   echo "Exportiere $2.stl ..."
-  "$OS" $BACKEND -o "../$2.stl" -D "part=\"$1\"" xperia_u_case.scad
+  out="$2"; part="$1"; shift 2
+  "$OS" $BACKEND -o "../$out.stl" -D "part=\"$part\"" "$@" xperia_u_case.scad
 }
 one calibration 1_kalibrierblende
 one front       2_huelle
@@ -17,4 +18,6 @@ one back        3_rueckrahmen_mit_fuessen
 one plate       komplett_platte
 one back_flat   optional_rueckrahmen_ohne_fuesse
 one diffuser    optional_led_lichtleiter
+one front       2_huelle_ohne_schlitz        -D led_slot=false
+one plate       komplett_platte_ohne_schlitz -D led_slot=false
 echo "Fertig: $(cd .. && pwd)"
