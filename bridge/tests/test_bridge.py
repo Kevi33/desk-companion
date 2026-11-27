@@ -1,0 +1,425 @@
+"""Unit-Tests der Bridge (nur Standardbibliothek):  python -m unittest discover -s tests"""
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from companion import claude_usage as cu  # noqa: E402
+from companion import focus  # noqa: E402
+from companion.config import DEFAULT_CONFIG, ConfigStore, night_active  # noqa: E402
+from companion.hooks import HookTracker, activity_level  # noqa: E402
+from companion.notifications import AppAlerts, ToastWatcher, app_name, toast_title  # noqa: E402
+from companion.state import BridgeState, IdleDecider  # noqa: E402
+from companion.tasks import TaskBoard  # noqa: E402
+from companion.watchers import ResolveWatcher  # noqa: E402
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+
+    def test_defaults_written(self):
+        self.assertTrue(os.path.exists(self.store.path))
+        self.assertEqual(self.store.get()["palette"], "terracotta_ice")
+
+    def test_validation_clamps_and_normalizes(self):
+        changed, errors = self.store.update({
+            "animation": {"speed": 99, "cols": "12"},
+            "custom_palette": {"dots": ["#ff0000", "00ff00", "nope"]},
+            "led": {"max_brightness": -5},
+            "bogus": 1,
+        })
+        self.assertTrue(changed)
+        cfg = self.store.get()
+        self.assertEqual(cfg["animation"]["speed"], 3.0)
+        self.assertEqual(cfg["animation"]["cols"], 12)
+        self.assertEqual(cfg["custom_palette"]["dots"], ["#FF0000", "#00FF00"])
+        self.assertEqual(cfg["led"]["max_brightness"], 0)
+        self.assertTrue(any("bogus" in e for e in errors))
+
+    def test_idle_animation_option(self):
+        self.assertEqual(self.store.get()["animation"]["idle"], "matrix")
+        self.store.update({"animation": {"idle": "kugel", "cycle_min": 0}})
+        anim = self.store.device_config()["anim"]
+        self.assertEqual((anim["idle"], anim["cycle_min"]), ("kugel", 1))
+        _, errors = self.store.update({"animation": {"idle": "wuerfel"}})
+        self.assertEqual(self.store.get()["animation"]["idle"], "kugel")
+        self.assertTrue(errors)
+
+    def test_orientation_option(self):
+        self.assertEqual(self.store.get()["display"]["orientation"], "auto")
+        self.store.update({"display": {"orientation": "hoch"}})
+        self.assertEqual(self.store.device_config()["display"]["orientation"], "hoch")
+        _, errors = self.store.update({"display": {"orientation": "schief"}})
+        self.assertEqual(self.store.get()["display"]["orientation"], "hoch")
+        self.assertTrue(errors)
+
+    def test_rev_increments_only_on_change(self):
+        rev = self.store.rev
+        self.store.update({"palette": "cyberpunk_neon"})
+        self.assertEqual(self.store.rev, rev + 1)
+        self.store.update({"palette": "cyberpunk_neon"})
+        self.assertEqual(self.store.rev, rev + 1)
+
+    def test_custom_palette_resolution(self):
+        self.store.update({"palette": "custom", "custom_palette": {"dots": ["#112233", "#445566"]}})
+        pal = self.store.palette()
+        self.assertEqual(pal["id"], "custom")
+        self.assertEqual(pal["dots"], ["#112233", "#445566"])
+        self.assertEqual(len(pal["weights"]), 2)
+
+    def test_night_window_over_midnight(self):
+        cfg = {"night": {"enabled": True, "start": "23:00", "end": "07:00"}}
+        self.assertTrue(night_active(cfg, 23 * 60 + 30))
+        self.assertTrue(night_active(cfg, 3 * 60))
+        self.assertFalse(night_active(cfg, 12 * 60))
+        cfg["night"]["enabled"] = False
+        self.assertFalse(night_active(cfg, 3 * 60))
+
+
+class IdleTests(unittest.TestCase):
+    def cfg(self):
+        import copy
+        return copy.deepcopy(DEFAULT_CONFIG)
+
+    def test_hysteresis(self):
+        d = IdleDecider()
+        cfg = self.cfg()
+        t0 = 1000.0
+        busy = {"cpu": 80, "gpu": 1, "down": 0}
+        calm = {"cpu": 2, "gpu": 1, "down": 0}
+        self.assertTrue(d.update(t0, cfg, busy, False, False, False)[0], "kurze Spitze -> noch idle")
+        idle, why = d.update(t0 + 2.5, cfg, busy, False, False, False)
+        self.assertFalse(idle)
+        self.assertEqual(why, "cpu")
+        self.assertFalse(d.update(t0 + 10, cfg, calm, False, False, False)[0], "Ruhe < 30 s -> aktiv")
+        self.assertTrue(d.update(t0 + 41, cfg, calm, False, False, False)[0])
+
+    def test_task_and_alert_are_immediate(self):
+        d = IdleDecider()
+        cfg = self.cfg()
+        calm = {"cpu": 1, "gpu": 0, "down": 0}
+        self.assertEqual(d.update(1.0, cfg, calm, True, False, False), (False, "task"))
+        d2 = IdleDecider()
+        self.assertEqual(d2.update(1.0, cfg, calm, False, False, True), (False, "alert"))
+
+    def test_manual_mode(self):
+        cfg = self.cfg()
+        cfg["idle"]["mode"] = "idle"
+        self.assertEqual(IdleDecider().update(1.0, cfg, {"cpu": 99}, True, True, False), (True, "manual"))
+
+
+class HookTests(unittest.TestCase):
+    class Cfg:
+        def section(self, name):
+            return DEFAULT_CONFIG[name]
+
+    def test_alert_lifecycle(self):
+        rings = []
+        h = HookTracker(self.Cfg(), on_alert=rings.append)
+        h.ingest({"event": "UserPromptSubmit", "session": "s1", "project": "demo"})
+        h.ingest({"event": "PreToolUse", "session": "s1", "tool": "AskUserQuestion"})
+        v = h.view()
+        self.assertEqual(v["alert"]["text"], "Frage an dich")
+        self.assertEqual(len(rings), 1)
+        h.ingest({"event": "Notification", "session": "s1", "ntype": "permission_prompt"})
+        self.assertEqual(len(rings), 1, "zweiter Alert derselben Sitzung wird ignoriert")
+        h.ingest({"event": "PostToolUse", "session": "s1"})
+        self.assertIsNone(h.view()["alert"])
+
+    def test_idle_prompt_filtered_by_default(self):
+        h = HookTracker(self.Cfg())
+        h.ingest({"event": "Notification", "session": "s2", "ntype": "idle_prompt"})
+        self.assertIsNone(h.view()["alert"], "idle_prompt ist standardmäßig aus")
+
+    def test_activity_and_working(self):
+        h = HookTracker(self.Cfg())
+        h.ingest({"event": "UserPromptSubmit", "session": "a"})
+        for _ in range(5):
+            h.ingest({"event": "PostToolUse", "session": "a"})
+        v = h.view()
+        self.assertEqual(v["a"], 2)
+        self.assertTrue(v["working"])
+        self.assertEqual(v["e"], "p")
+        h.ingest({"event": "Stop", "session": "a"})
+        self.assertEqual(h.view()["e"], "s")
+        self.assertEqual([activity_level(n) for n in (0, 1, 3, 4, 9, 10)], [0, 1, 1, 2, 2, 3])
+
+
+class TaskTests(unittest.TestCase):
+    def test_progress_and_done(self):
+        b = TaskBoard()
+        b.update({"id": "build", "label": "Build", "progress": 10})
+        b.update({"id": "build", "progress": 55.5})
+        t = b.view()[0]
+        self.assertEqual((t["label"], t["progress"], t["state"]), ("Build", 55.5, "running"))
+        b.update({"id": "build", "state": "done"})
+        self.assertEqual(b.view()[0]["progress"], 100.0)
+        self.assertFalse(b.running())
+
+    def test_indeterminate_and_validation(self):
+        b = TaskBoard()
+        b.update({"id": "dl", "progress": None})
+        self.assertIsNone(b.view()[0]["progress"])
+        with self.assertRaises(ValueError):
+            b.update({"id": "x", "progress": "viel"})
+        with self.assertRaises(ValueError):
+            b.update({"id": "x", "state": "kaputt"})
+
+
+class UsageParsingTests(unittest.TestCase):
+    NOW = datetime(2026, 10, 14, 2, 30, tzinfo=timezone.utc)
+
+    def test_endpoint_idle_answer(self):
+        body = ('{"five_hour":{"utilization":0.0,"resets_at":null},"seven_day":{"utilization":40.0,'
+                '"resets_at":"2026-10-14T15:00:00.006703+00:00"},"limits":[{"kind":"weekly_scoped","percent":0,'
+                '"resets_at":"2026-10-14T15:00:00Z","scope":{"model":{"display_name":"Fable"}}}],'
+                '"extra_usage":{"is_enabled":false}}')
+        r = cu.parse_usage_json(body, self.NOW)
+        self.assertIsNone(r.session)
+        self.assertEqual(r.week.pct, 40)
+        self.assertEqual(r.fable.pct, 0)
+        self.assertEqual((r.kind, r.session_limit), ("pro", "applies"))
+
+    def test_endpoint_running_session_and_week_only(self):
+        body = ('{"five_hour":{"utilization":35,"resets_at":"2026-10-14T04:00:00Z"},'
+                '"seven_day":{"utilization":20.4,"resets_at":"2026-10-19T00:00:00Z"}}')
+        r = cu.parse_usage_json(body, self.NOW)
+        self.assertEqual((r.session.pct, r.week.pct), (35, 20))
+        ultra = '{"five_hour":null,"seven_day":{"utilization":48,"resets_at":"2026-10-20T00:00:00Z"}}'
+        self.assertEqual(cu.parse_usage_json(ultra, self.NOW).kind, "week")
+
+    def test_endpoint_spend_only(self):
+        body = ('{"limits":[{"kind":"spend","group":"monthly","percent":54,'
+                '"resets_at":"2026-11-01T00:00:00Z"}]}')
+        r = cu.parse_usage_json(body, self.NOW)
+        self.assertEqual((r.kind, r.spend_pct), ("ent", 54))
+
+    def test_cli_text(self):
+        now = datetime.now(timezone.utc)
+        soon = (now + timedelta(hours=2)).astimezone()
+        later = (now + timedelta(days=3)).astimezone()
+
+        def fmt(d):
+            h12 = d.hour % 12 or 12
+            return f"{d.strftime('%b')} {d.day}, {h12}:{d.minute:02d}{'pm' if d.hour >= 12 else 'am'} (Europe/Berlin)"
+
+        text = (f"Current session: 42% used · resets {fmt(soon)}\n"
+                f"Current week (all models): 17% used · resets {fmt(later)}\n"
+                f"Current week (Fable): 3% used · resets {fmt(later)}\n")
+        r = cu.parse_usage_text(text, now)
+        self.assertEqual((r.session.pct, r.week.pct, r.fable.pct), (42, 17, 3))
+        self.assertAlmostEqual((r.session.resets_at - now).total_seconds() / 3600, 2, delta=0.05)
+
+    def test_cli_not_started_and_logged_out(self):
+        now = datetime.now(timezone.utc)
+        r = cu.parse_usage_text("Current session: 0% used\nCurrent week (all models): 38% used", now)
+        self.assertIsNone(r.session)
+        self.assertEqual(r.week.pct, 38)
+        with self.assertRaises(cu.UsageError) as ctx:
+            cu.parse_usage_text("Invalid API key · Please run /login", now)
+        self.assertEqual(ctx.exception.state, "no_login")
+
+    def test_clock_formats(self):
+        self.assertEqual(cu._parse_clock("7am"), (7, 0))
+        self.assertEqual(cu._parse_clock("9:59pm"), (21, 59))
+        self.assertEqual(cu._parse_clock("7 PM"), (19, 0))
+        self.assertEqual(cu._parse_clock("12:00 a.m."), (0, 0))
+        self.assertEqual(cu._parse_clock("19:00"), (19, 0))
+        self.assertIsNone(cu._parse_clock("25:00"))
+
+    def test_pace(self):
+        self.assertEqual(cu.pace_pct(180, 300), 40.0)
+        self.assertIsNone(cu.pace_pct(-1, 300))
+        self.assertEqual(cu.format_reset(80), "1h 20m")
+        self.assertEqual(cu.format_reset(7320), "5d 2h")
+
+
+class AlertFocusTests(unittest.TestCase):
+    """Tippen am Display holt das wartende Programm nach vorn; erledigt wird automatisch."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        self.hooks = HookTracker(self.store)
+        self._orig = focus.focus_target
+        self.calls = []
+        focus.focus_target = lambda t: self.calls.append(t) or True
+
+    def tearDown(self):
+        focus.focus_target = self._orig
+
+    def test_alert_keeps_window_target_and_clears_on_stop(self):
+        win = {"chain": [[4711, "claude.exe"], ["x", "kaputt"], [42, "WindowsTerminal.exe"]], "console": 0}
+        self.hooks.ingest({"event": "Notification", "session": "s1", "ntype": "permission_prompt", "win": win})
+        alert = self.hooks.view()["alert"]
+        self.assertFalse(alert["opened"])
+        self.assertEqual(self.hooks.open(alert["seq"])["chain"], [[4711, "claude.exe"], [42, "WindowsTerminal.exe"]])
+        self.assertTrue(self.hooks.view()["alert"]["opened"])
+        self.assertIsNone(self.hooks.open(alert["seq"] + 99))
+        self.assertFalse(self.hooks.dismiss(alert["seq"] + 99))
+        self.hooks.ingest({"event": "Stop", "session": "s1"})      # Claude macht weiter -> erledigt
+        self.assertIsNone(self.hooks.view()["alert"])
+
+    def test_tap_focuses_instead_of_dismissing(self):
+        state = BridgeState(self.store, None, None, self.hooks, None)
+        self.hooks.ingest({"event": "Notification", "session": "s1", "ntype": "permission_prompt",
+                           "win": {"chain": [[7, "Code.exe"]]}})
+        seq = self.hooks.view()["alert"]["seq"]
+        self.assertEqual(state.handle_device({"type": "action", "action": "focus", "seq": seq}, "push", "d"),
+                         {"ok": True, "action": "focus"})
+        self.assertEqual(self.calls[0]["chain"], [[7, "Code.exe"]])
+        self.assertIsNotNone(self.hooks.view()["alert"])           # bleibt, bis es erledigt ist
+        self.store.update({"alerts": {"tap": "dismiss"}})
+        self.assertEqual(state.alert_tap(seq)["action"], "dismiss")
+        self.assertIsNone(self.hooks.view()["alert"])
+
+    def test_claude_alert_has_priority_over_app_messages(self):
+        apps = AppAlerts(self.store, self.hooks)
+        state = BridgeState(self.store, None, None, self.hooks, None, apps)
+        apps.add(1, "Mattermost.Desktop", "Max")
+        m = state._merged_alert(self.store.get(), self.hooks.view()["alert"])
+        self.assertEqual((m["text"], m["project"], m["more"], m["hint"]), ("Mattermost", "Max", 0, "Tippen = öffnen"))
+        self.hooks.ingest({"event": "Notification", "session": "s1", "ntype": "permission_prompt"})
+        m = state._merged_alert(self.store.get(), self.hooks.view()["alert"])
+        self.assertEqual((m["text"], m["more"]), ("Erlaubnis nötig!", 1))
+        self.hooks.dismiss()                                       # lange drücken = verwerfen
+        state.alert_tap(None)                                      # jetzt die App-Mitteilung
+        self.assertEqual(self.calls[-1], {"aumid": "Mattermost.Desktop"})
+        self.assertEqual(state._merged_alert(self.store.get(), None)["hint"], "geöffnet")
+
+
+class NotificationTests(unittest.TestCase):
+    """Windows-Mitteilungen aus einer nachgebauten wpndatabase.db."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        self.db = os.path.join(self.tmp, "wpndatabase.db")
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE NotificationHandler (RecordId INTEGER PRIMARY KEY, PrimaryId TEXT NOT NULL, "
+                    "HandlerType TEXT)")
+        con.execute("CREATE TABLE Notification ([Order] INTEGER NOT NULL PRIMARY KEY, Id INTEGER NOT NULL, "
+                    "HandlerId INTEGER, Type TEXT NOT NULL, Payload BLOB, PayloadType TEXT NOT NULL)")
+        con.executemany("INSERT INTO NotificationHandler VALUES (?, ?, ?)", [
+            (1, "Mattermost.Desktop", "app:desktop"), (2, "Claude_pzs8sxrjxfjjc!Claude", "app:immersive"),
+            (3, "Windows.SystemToast.AutoPlay", "app:system")])
+        self._toast(con, 10, 1, "Alt")              # lag schon vor dem Start im Info-Center
+        con.commit()
+        con.close()
+        self.hooks = HookTracker(self.store)
+        self.apps = AppAlerts(self.store, self.hooks)
+        self.watcher = ToastWatcher(self.store, self.apps, db_path=self.db)
+        self._fg = focus.foreground_app
+        focus.foreground_app = lambda: (0, "", "")
+
+    def tearDown(self):
+        focus.foreground_app = self._fg
+
+    @staticmethod
+    def _toast(con, tid, handler, title):
+        payload = ("<toast><visual><binding template=\"ToastGeneric\"><text>%s</text>"
+                   "<text>geheimer Inhalt</text></binding></visual></toast>" % title)
+        con.execute("INSERT INTO Notification ([Order], Id, HandlerId, Type, Payload, PayloadType) "
+                    "VALUES (?, ?, ?, 'toast', ?, 'Xml')", (tid, tid, handler, payload.encode()))
+
+    def _db(self, *ops):
+        con = sqlite3.connect(self.db)
+        for op in ops:
+            op(con)
+        con.commit()
+        con.close()
+
+    def test_new_toast_becomes_alert_and_clears_when_removed(self):
+        self.watcher.step()                          # Ausgangslage: Alte bleiben unbeachtet
+        self.assertIsNone(self.apps.view()["alert"])
+        self._db(lambda c: self._toast(c, 11, 1, "Max Muster"))
+        self.watcher.step()
+        a = self.apps.view()["alert"]
+        self.assertEqual((a["text"], a["project"], a["kind"]), ("Mattermost", "Max Muster", "app"))
+        self.assertNotIn("geheim", json.dumps(a))   # Nachrichtentext wird nie übertragen
+        self._db(lambda c: c.execute("DELETE FROM Notification WHERE Id = 11"))
+        self.watcher.step()
+        self.assertIsNone(self.apps.view()["alert"])
+
+    def test_ignore_list_and_claude_duplicates(self):
+        self.watcher.step()
+        self._db(lambda c: self._toast(c, 12, 3, "USB"), lambda c: self._toast(c, 13, 2, "Claude braucht dich"))
+        self.watcher.step()
+        self.assertEqual(self.apps.view()["count"], 1)
+        self.assertEqual(self.apps.view()["alert"]["text"], "Claude")   # ohne Hooks: zählt
+        self.apps.clear()
+        self.hooks.hooks_seen = True
+        self._db(lambda c: self._toast(c, 14, 2, "noch mal"))
+        self.watcher.step()
+        self.assertIsNone(self.apps.view()["alert"])                    # mit Hooks: doppelt -> weg
+
+    def test_foreground_means_done_and_title_optional(self):
+        self.store.update({"alerts": {"apps_title": False}})
+        self.watcher.step()
+        self._db(lambda c: self._toast(c, 15, 1, "Max"), lambda c: self._toast(c, 16, 1, "Eva"))
+        self.watcher.step()
+        a = self.apps.view()["alert"]
+        self.assertEqual((a["text"], a["project"]), ("Mattermost (2)", ""))
+        self.apps.check_foreground("Mattermost.exe", "")
+        self.assertIsNotNone(self.apps.view()["alert"])                 # kurz vorn reicht nicht
+        self.apps.check_foreground("Mattermost.exe", "")
+        self.assertIsNone(self.apps.view()["alert"])
+
+    def test_disabled_and_names(self):
+        self.store.update({"alerts": {"apps": False}})
+        self._db(lambda c: self._toast(c, 17, 1, "Max"))
+        self.watcher.step()
+        self.watcher.step()
+        self.assertIsNone(self.apps.view()["alert"])
+        self.assertEqual(app_name("Microsoft.YourPhone_8wekyb3d8bbwe!YourPhoneMessages_1"), "Smartphone-Link")
+        self.assertEqual(app_name("Microsoft.Office.OUTLOOK.EXE.15"), "Outlook")
+        self.assertEqual(app_name("com.squirrel.slack.slack"), "Slack")
+        self.assertEqual(app_name("308046B0AF4A39CB"), "Firefox")
+        self.assertEqual(toast_title("kein xml"), "")
+        self.assertEqual(focus.app_tokens("{6D809377-6AF0-444B-8957-A3773F02200E}\\Contoso\\Chat.exe"),
+                         ["chat", "contoso"])
+
+
+class ProgressSourceTests(unittest.TestCase):
+    """Fertig-Glocke und DaVinci-Render über die Statusdatei."""
+
+    def test_finish_callback_and_linger(self):
+        done = []
+        board = TaskBoard(on_finish=done.append)
+        board.update({"id": "gradle-Melisto", "label": "Melisto · AAB bauen", "progress": 40})
+        board.update({"id": "gradle-Melisto", "progress": 80})
+        self.assertEqual(done, [])
+        board.update({"id": "gradle-Melisto", "state": "done", "linger": 90})
+        board.update({"id": "gradle-Melisto", "state": "done"})          # nur einmal melden
+        self.assertEqual([d["state"] for d in done], ["done"])
+        self.assertEqual(board.view()[0]["state"], "done")                # bleibt 90 s stehen statt 8 s
+
+    def test_resolve_render_progress(self):
+        path = os.path.join(tempfile.mkdtemp(), "resolve.json")
+        board, done = TaskBoard(), []
+        board.on_finish = done.append
+        watch = ResolveWatcher(board, path=path)
+
+        def write(**kw):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"t": time.time(), **kw}, fh)
+        write(rendering=True, pct=42, eta_ms=90000, project="Urlaub", job="Timeline 1", status="Rendering")
+        watch.step()
+        t = board.view()[0]
+        self.assertEqual((t["label"], t["progress"], t["state"]), ("DaVinci · Timeline 1", 42.0, "running"))
+        write(rendering=False, pct=100, project="Urlaub", job="Timeline 1", status="Complete")
+        watch.step()
+        self.assertEqual(board.view()[0]["state"], "done")
+        self.assertEqual(len(done), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

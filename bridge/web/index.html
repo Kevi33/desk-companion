@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk Companion · Konfigurator</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#000; --card:#0d0d0d; --card2:#141414; --line:#232323; --line2:#2e2e2e;
+  --text:#f4f2ec; --dim:#9b9890; --faint:#5f5d58;
+  --accent:#D95B26; --good:#7fa35b; --warn:#e0a03a; --bad:#d4483b;
+  --r:14px; --mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+code{font-family:var(--mono);font-size:12.5px;background:#151515;border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:#e8e4da}
+.wrap{max-width:1360px;margin:0 auto;padding:18px 20px 60px}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.logo{display:grid;grid-template-columns:repeat(2,10px);gap:3px}
+.logo i{width:10px;height:10px;border-radius:50%;display:block}
+h1{font-size:19px;font-weight:650;margin:0;letter-spacing:.2px}
+h1 small{font-weight:400;color:var(--dim);font-size:13px;margin-left:8px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--dim);font-size:12.5px;white-space:nowrap}
+.chip b{color:var(--text);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.dot.on{background:var(--good);box-shadow:0 0 0 3px rgba(127,163,91,.18)}
+.dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:1000px){.grid{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.card h2{font-size:13px;font-weight:650;margin:0 0 12px;color:var(--dim);text-transform:uppercase;letter-spacing:.9px;display:flex;align-items:center;gap:10px}
+.card h2 .sp{flex:1}
+.row{display:flex;align-items:center;gap:12px;min-height:38px;padding:4px 0;border-top:1px solid #161616}
+.row:first-of-type{border-top:none}
+.row label,.row .lbl{flex:1;min-width:0;color:var(--text)}
+.row .hint{display:block;color:var(--faint);font-size:12px}
+.row.stack{flex-wrap:wrap}.row.stack label,.row.stack input[type=text]{flex:1 1 100%}
+.row output{font-family:var(--mono);font-size:12.5px;color:var(--dim);min-width:64px;text-align:right}
+input[type=range]{width:min(240px,40vw);accent-color:var(--accent)}
+input[type=number],input[type=time],input[type=text],select{background:#111;color:var(--text);border:1px solid var(--line2);border-radius:9px;padding:6px 9px;font:inherit;font-size:13px}
+input[type=number]{width:78px} input[type=text]{width:100%}
+select{padding-right:26px}
+.sw,.row label.sw{position:relative;width:40px;height:23px;flex:none;display:inline-block}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw span{position:absolute;inset:0;background:#2a2a2a;border-radius:999px;transition:.18s;cursor:pointer}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:17px;height:17px;border-radius:50%;background:#bdb9b0;transition:.18s}
+.sw input:checked+span{background:var(--accent)}
+.sw input:checked+span::after{transform:translateX(17px);background:#fff}
+.seg{display:inline-flex;background:#111;border:1px solid var(--line2);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{background:none;border:0;color:var(--dim);font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;cursor:pointer}
+.seg button.on{background:var(--accent);color:#fff}
+.btn{background:#1a1a1a;color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:7px 13px;font:inherit;font-size:13px;cursor:pointer;transition:.15s}
+.btn:hover{border-color:var(--accent)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.preview{position:relative;border-radius:12px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:854/480}
+.preview canvas{width:100%;height:100%;display:block}
+.preview .tag{position:absolute;left:10px;top:10px;font-size:11.5px;color:var(--dim);background:rgba(0,0,0,.6);padding:3px 8px;border-radius:6px;border:1px solid #1f1f1f}
+.pals{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pal{border:1px solid var(--line2);border-radius:12px;padding:10px;cursor:pointer;background:#0f0f0f;transition:.15s}
+.pal:hover{border-color:#444}
+.pal.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pal .sw2{display:flex;gap:5px;margin-bottom:8px}
+.pal .sw2 i{width:20px;height:20px;border-radius:50%;display:block;border:1px solid rgba(255,255,255,.06)}
+.pal .nm{font-size:12.5px;color:var(--text)}
+.custom{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.cc{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cc input[type=color]{width:40px;height:40px;border:none;background:none;padding:0;cursor:pointer;border-radius:50%}
+.cc input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.cc input[type=color]::-webkit-color-swatch{border-radius:50%;border:1px solid #333}
+.cc input[type=text]{width:76px;font-family:var(--mono);font-size:11.5px;text-align:center;padding:3px 4px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:640px){.metrics{grid-template-columns:repeat(2,1fr)}}
+.m{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.m .k{font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.8px}
+.m .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;margin:2px 0}
+.m .s{font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m canvas{width:100%;height:34px;display:block;margin-top:4px}
+.lim{margin:10px 0 2px}
+.lim .top{display:flex;justify-content:space-between;align-items:baseline}
+.lim .top b{font-size:24px;font-variant-numeric:tabular-nums}
+.pill{font-size:11.5px;color:var(--text);background:#232323;border-radius:999px;padding:3px 10px}
+.bar{position:relative;height:10px;background:#202020;border-radius:6px;margin:8px 0 5px;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:var(--good);transition:width .5s}
+.bar u{position:absolute;top:-2px;bottom:-2px;width:2px;background:#e8e4da;opacity:.75}
+.bar em{position:absolute;left:0;top:0;bottom:0;background:#9775c7;border-radius:6px 0 0 6px}
+.sub{font-size:12.5px;color:var(--dim)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv dt{color:var(--dim)} .kv dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.task{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-top:8px}
+.task .t{display:flex;justify-content:space-between;gap:10px}
+.empty{color:var(--faint);font-size:13px;padding:6px 0}
+.note{color:var(--faint);font-size:12.5px;margin-top:10px}
+.alert{border-color:var(--accent);background:linear-gradient(180deg,rgba(217,91,38,.12),transparent)}
+#toast{position:fixed;right:18px;bottom:18px;background:#161616;border:1px solid var(--line2);color:var(--text);padding:9px 14px;border-radius:10px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;font-size:13px}
+#toast.show{opacity:1;transform:none}
+.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="logo" id="logo"><i></i><i></i><i></i><i></i></div>
+  <h1>Desk Companion <small>Xperia-U-Statusdisplay · Bridge <span id="ver">–</span></small></h1>
+  <div class="chips">
+    <span class="chip"><span class="dot" id="c-dev"></span><span id="c-dev-t">Display: –</span></span>
+    <span class="chip"><span class="dot" id="c-mode"></span><span id="c-mode-t">Modus: –</span></span>
+    <span class="chip"><span class="dot" id="c-claude"></span><span id="c-claude-t">Claude: –</span></span>
+  </div>
+</header>
+
+<div class="grid">
+<div class="col">
+
+  <section class="card" id="alert-card" style="display:none">
+    <h2>Aufmerksamkeit <span class="sp"></span><button class="btn" data-act="focus">Öffnen</button><button class="btn" data-act="dismiss">Verwerfen</button></h2>
+    <div id="alert-text" style="font-size:18px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Live-Vorschau Idle <span class="sp"></span><span class="sub" id="pv-info"></span></h2>
+    <div class="preview"><canvas id="pv" width="854" height="480"></canvas><span class="tag">854 × 480 · wie am Display</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Farbpalette</h2>
+    <div class="pals" id="pals"></div>
+    <div id="custom-box">
+      <div class="custom" id="custom"></div>
+      <div class="row" style="margin-top:8px">
+        <span class="lbl">Akzentfarbe <span class="hint">Statuszeile, Alerts, LED-Akzent</span></span>
+        <div class="cc"><input type="color" id="accent"></div>
+      </div>
+      <div class="btns" style="margin-top:6px">
+        <button class="btn" id="c-add">+ Farbe</button>
+        <button class="btn" id="c-del">− Farbe</button>
+        <button class="btn" id="c-copy">Aktuelle Palette als Vorlage</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Animation</h2>
+    <div class="row"><label>Idle-Animation<span class="hint">Slime-Matrix, Punktkugel oder 12 3D-Formen (Donut, Knoten, Galaxie, DNA, Lorenz …) – drehbar mit Finger bzw. Maus</span></label><div class="seg" data-path="animation.idle"><button data-value="matrix">Matrix</button><button data-value="kugel">Kugel</button><button data-value="formen">Formen</button><button data-value="wechsel">Wechsel</button></div></div>
+    <div class="row"><label>Wechsel alle</label><input type="range" min="1" max="60" step="1" data-path="animation.cycle_min"><output data-out="animation.cycle_min" data-fmt="min"></output></div>
+    <div class="row"><label>Geschwindigkeit</label><input type="range" min="0.2" max="3" step="0.05" data-path="animation.speed"><output data-out="animation.speed" data-fmt="x"></output></div>
+    <div class="row"><label>Verbindungsdichte<span class="hint">wie viele Punkte gleichzeitig Slime-Brücken bilden</span></label><input type="range" min="0" max="1" step="0.01" data-path="animation.density"><output data-out="animation.density" data-fmt="pct"></output></div>
+    <div class="row"><label>Punktgröße</label><input type="range" min="0.25" max="0.48" step="0.01" data-path="animation.dot_size"><output data-out="animation.dot_size" data-fmt="pct"></output></div>
+    <div class="row"><label>Raster (Spalten × Zeilen)</label><input type="number" min="4" max="24" data-path="animation.cols"> × <input type="number" min="3" max="14" data-path="animation.rows"></div>
+    <div class="row"><label>Diagonale Brücken</label><label class="sw"><input type="checkbox" data-path="animation.diagonal"><span></span></label></div>
+    <div class="row"><label>Bildrate am Display</label><div class="seg" data-path="animation.fps" data-num><button data-value="30">30 FPS</button><button data-value="45">45 FPS</button><button data-value="60">60 FPS</button></div></div>
+    <div class="row"><label>Übergang Aktiv ⇄ Idle</label><input type="range" min="300" max="3000" step="50" data-path="animation.morph_ms"><output data-out="animation.morph_ms" data-fmt="ms"></output></div>
+  </section>
+
+  <section class="card">
+    <h2>RGB-LED-Leiste <span class="sp"></span><button class="btn" data-cmd="led_test">LED-Test</button></h2>
+    <div class="row"><label>LEDs verwenden<span class="hint">braucht Root: chmod 666 /sys/class/leds/*/brightness</span></label><label class="sw"><input type="checkbox" data-path="led.enabled"><span></span></label></div>
+    <div class="row"><label>Maximale Helligkeit</label><input type="range" min="0" max="255" step="1" data-path="led.max_brightness"><output data-out="led.max_brightness"></output></div>
+    <div class="row"><label>Aktiv-Modus</label><div class="seg" data-path="led.active_mode"><button data-value="progress">Fortschritt</button><button data-value="load">Last</button><button data-value="accent">Akzent</button><button data-value="off">Aus</button></div></div>
+    <div class="row"><label>Idle-Modus</label><div class="seg" data-path="led.idle_mode"><button data-value="palette">Palette</button><button data-value="accent">Akzent</button><button data-value="off">Aus</button></div></div>
+    <div class="row"><label>Bei Alerts blinken</label><label class="sw"><input type="checkbox" data-path="led.alert_blink"><span></span></label></div>
+    <p class="note">Fortschritt: Orange (0 %) → Cyan (50 %) → Grün (100 %), pulsiert solange ein Task läuft. Ohne Task zeigt „Fortschritt“ die CPU-Last.</p>
+  </section>
+
+  <section class="card">
+    <h2>Nachtmodus</h2>
+    <div class="row"><label>Nachtmodus</label><label class="sw"><input type="checkbox" data-path="night.enabled"><span></span></label></div>
+    <div class="row"><label>Zeitraum (PC-Zeit)</label><input type="time" data-path="night.start"> bis <input type="time" data-path="night.end"></div>
+    <div class="row"><label>LEDs nachts aus</label><label class="sw"><input type="checkbox" data-path="night.led_off"><span></span></label></div>
+    <div class="row"><label>Displayhelligkeit nachts</label><input type="range" min="0.02" max="1" step="0.01" data-path="night.display_brightness"><output data-out="night.display_brightness" data-fmt="pct"></output></div>
+    <div class="row"><label>Töne nachts stumm</label><label class="sw"><input type="checkbox" data-path="night.mute"><span></span></label></div>
+  </section>
+
+</div>
+<div class="col">
+
+  <section class="card">
+    <h2>PC live <span class="sp"></span><span class="sub" id="gpu-src"></span></h2>
+    <div class="metrics">
+      <div class="m"><div class="k">CPU</div><div class="v" id="m-cpu">–</div><div class="s" id="m-cpu-s"> </div><canvas id="h-cpu"></canvas></div>
+      <div class="m"><div class="k">GPU</div><div class="v" id="m-gpu">–</div><div class="s" id="m-gpu-s"> </div><canvas id="h-gpu"></canvas></div>
+      <div class="m"><div class="k">RAM</div><div class="v" id="m-ram">–</div><div class="s" id="m-ram-s"> </div></div>
+      <div class="m"><div class="k">Netz ↓</div><div class="v" id="m-net">–</div><div class="s" id="m-net-s"> </div><canvas id="h-net"></canvas></div>
+    </div>
+    <div class="row" style="margin-top:8px"><label>Anzeige-Modus</label><div class="seg" data-path="idle.mode"><button data-value="auto">Auto</button><button data-value="active">Immer Metriken</button><button data-value="idle">Immer Matrix</button></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Claude-Limits <span class="sp"></span><button class="btn" data-act="refresh">Aktualisieren</button></h2>
+    <div id="cl-body"><div class="empty">–</div></div>
+    <div class="sub" id="cl-meta" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Claude Code · Hooks &amp; Alerts</h2>
+    <dl class="kv" id="hk"></dl>
+    <div class="row"><label>Alert bei Erlaubnis-Anfrage</label><label class="sw"><input type="checkbox" data-alert="permission"><span></span></label></div>
+    <div class="row"><label>Alert bei Rückfrage (AskUserQuestion)</label><label class="sw"><input type="checkbox" data-alert="question"><span></span></label></div>
+    <div class="row"><label>Alert bei MCP-Eingabe</label><label class="sw"><input type="checkbox" data-alert="elicitation"><span></span></label></div>
+    <div class="row"><label>Alert bei „wartet auf dich“ (idle)</label><label class="sw"><input type="checkbox" data-alert="idle"><span></span></label></div>
+    <div class="row"><label>Alarmglocke am Handy</label><label class="sw"><input type="checkbox" data-path="claude.alert_chime"><span></span></label></div>
+    <div class="row"><label>Glocke beim Limit-Reset</label><label class="sw"><input type="checkbox" data-path="claude.reset_chime"><span></span></label></div>
+    <div class="row"><label>Lautstärke</label><input type="range" min="0" max="100" step="1" data-path="claude.volume"><output data-out="claude.volume" data-fmt="pct100"></output></div>
+    <div class="btns" style="margin-top:8px"><button class="btn" data-act="test-alert">Test-Alarm</button><button class="btn" data-act="chime">Glocke testen</button></div>
+    <p class="note">Hooks einrichten: <code>python install_hooks.py</code> im Ordner <code>bridge</code>.</p>
+  </section>
+
+  <section class="card">
+    <h2>Alarme &amp; Mitteilungen</h2>
+    <div class="row"><label>Tippen auf einen Alarm<span class="hint">„Programm öffnen“ holt das wartende Programm am PC nach vorn; der Alarm verschwindet von selbst, sobald es erledigt ist. Lange drücken verwirft ihn.</span></label><div class="seg" data-path="alerts.tap"><button data-value="focus">Programm öffnen</button><button data-value="dismiss">Erledigt</button></div></div>
+    <div class="row"><label>Alarme verfallen nach</label><input type="range" min="1" max="120" step="1" data-path="alerts.max_age_min"><output data-out="alerts.max_age_min" data-fmt="min"></output></div>
+    <div class="row"><label>Mitteilungen anderer Apps<span class="hint">Windows-Benachrichtigungen (Teams, Outlook, Smartphone-Link …): App und Titel, nie der Nachrichtentext. Erledigt, sobald die App vorn ist.</span></label><label class="sw"><input type="checkbox" data-path="alerts.apps"><span></span></label></div>
+    <div class="row"><label>Titel anzeigen (z. B. Absender)</label><label class="sw"><input type="checkbox" data-path="alerts.apps_title"><span></span></label></div>
+    <div class="row"><label>Glocke, wenn ein Build/Render fertig ist<span class="hint">APK/AAB-Builds, DaVinci-Renders und alle anderen Tasks; bei Fehlern der Alarmton</span></label><label class="sw"><input type="checkbox" data-path="alerts.task_chime"><span></span></label></div>
+    <div class="row"><label>Glocke bei App-Mitteilungen</label><label class="sw"><input type="checkbox" data-path="alerts.apps_chime"><span></span></label></div>
+    <div class="row stack"><label>Ignorieren<span class="hint">App-Namen oder Kennungen, mit Komma getrennt</span></label><input type="text" data-path="alerts.apps_ignore"></div>
+    <p class="note" id="notif-info"></p>
+  </section>
+
+  <section class="card">
+    <h2>Display &amp; Verbindung</h2>
+    <dl class="kv" id="dev"></dl>
+    <div class="btns" style="margin:10px 0 6px">
+      <button class="btn" data-cmd="wake">Wecken</button><button class="btn" data-cmd="sleep">Schlafen</button>
+      <button class="btn" data-cmd="identify">Identifizieren</button><button class="btn" data-cmd="reload">App neu laden</button>
+      <button class="btn" data-cmd="open_settings">Android-Einstellungen</button>
+    </div>
+    <div class="row"><label>Helligkeit</label><input type="range" min="0.05" max="1" step="0.01" data-path="display.brightness"><output data-out="display.brightness" data-fmt="pct"></output></div>
+    <div class="row"><label>Uhr</label><div class="seg" data-path="display.clock"><button data-value="24h">24 h</button><button data-value="12h">12 h</button><button data-value="off">Aus</button></div></div>
+    <div class="row"><label>Ausrichtung<span class="hint">Auto dreht mit dem Lagesensor: quer (Kabel unten) oder hochkant</span></label><div class="seg" data-path="display.orientation"><button data-value="auto">Auto</button><button data-value="quer">Quer</button><button data-value="hoch">Hochkant</button></div></div>
+    <div class="row"><label>Pace-Marker<span class="hint">Linie = verstrichener Anteil des Fensters, Farbe = im Plan / voraus</span></label><label class="sw"><input type="checkbox" data-path="display.pace_marker"><span></span></label></div>
+    <div class="row"><label>Long-Press am Display</label><select data-path="touch.long_press">
+      <option value="none">nichts</option><option value="idle_toggle">Matrix ⇄ Metriken (10 min)</option>
+      <option value="space">Leertaste (Claude-Sprachmodus)</option><option value="shift_tab">Shift+Tab (Claude-Modus)</option>
+      <option value="enter">Enter</option><option value="esc">Esc</option><option value="play_pause">Play/Pause</option>
+      <option value="next">Nächster Titel</option><option value="prev">Vorheriger Titel</option><option value="mute">Stumm</option>
+      <option value="vol_up">Lauter</option><option value="vol_down">Leiser</option></select></div>
+    <div class="row"><label>Bildschirm-Timeout<span class="hint">Display aus nach … s ohne Keep-On</span></label><input type="number" min="10" max="600" data-path="display.sleep_timeout_s"></div>
+    <div class="row"><label>Auto-Sleep ohne Daten nach</label><input type="number" min="3" max="120" data-path="display.link_timeout_s"> s</div>
+    <div class="row"><label>Warten auf PC-Start (nach USB-Strom)</label><input type="number" min="0" max="600" data-path="display.boot_grace_s"> s</div>
+  </section>
+
+  <section class="card">
+    <h2>Metriken &amp; Idle-Schwellen</h2>
+    <div class="row"><label>CPU</label><label class="sw"><input type="checkbox" data-path="metrics.cpu"><span></span></label><label>GPU</label><label class="sw"><input type="checkbox" data-path="metrics.gpu"><span></span></label><label>RAM</label><label class="sw"><input type="checkbox" data-path="metrics.ram"><span></span></label></div>
+    <div class="row"><label>Netz</label><label class="sw"><input type="checkbox" data-path="metrics.net"><span></span></label><label>Tasks</label><label class="sw"><input type="checkbox" data-path="metrics.tasks"><span></span></label><label>Claude</label><label class="sw"><input type="checkbox" data-path="metrics.claude"><span></span></label></div>
+    <div class="row"><label>Aktiv ab CPU-Last</label><input type="range" min="1" max="100" step="1" data-path="idle.cpu_threshold"><output data-out="idle.cpu_threshold" data-fmt="pct100"></output></div>
+    <div class="row"><label>Aktiv ab GPU-Last</label><input type="range" min="1" max="100" step="1" data-path="idle.gpu_threshold"><output data-out="idle.gpu_threshold" data-fmt="pct100"></output></div>
+    <div class="row"><label>Aktiv ab Download</label><input type="range" min="0.1" max="50" step="0.1" data-path="idle.net_threshold_mbs"><output data-out="idle.net_threshold_mbs" data-fmt="mbs"></output></div>
+    <div class="row"><label>Matrix nach … s Ruhe</label><input type="number" min="3" max="3600" data-path="idle.idle_after_s"></div>
+    <div class="row"><label>Metriken nach … s Last</label><input type="number" min="0" max="60" step="0.5" data-path="idle.active_after_s"></div>
+  </section>
+
+  <section class="card">
+    <h2>Tasks <span class="sp"></span><button class="btn" data-act="demo">Demo-Task starten</button></h2>
+    <div id="tasks"><div class="empty">Keine laufenden Tasks.</div></div>
+    <p class="note">Melden per <code>python progress.py set build 42 --label "Build"</code> oder <code>POST /progress</code>.</p>
+  </section>
+
+  <section class="card">
+    <h2>Konfiguration</h2>
+    <div class="btns"><button class="btn" id="reset">Auf Standard zurücksetzen</button><a class="btn" href="/api/config" target="_blank" style="text-decoration:none">config.json ansehen</a></div>
+    <p class="note" id="cfg-err"></p>
+  </section>
+
+</div>
+</div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s, e = document) => e.querySelector(s);
+const $$ = (s, e = document) => [...e.querySelectorAll(s)];
+let state = null, cfg = null, cfgRev = -1, palettes = {};
+let pending = {}, saveTimer = null, saving = false;
+
+// ------------------------------------------------------------------ API
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "show" + (err ? " err" : "");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.className = "", 1600);
+}
+const getPath = (o, p) => p.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
+function setPath(o, p, v) { const ks = p.split("."); let a = o; ks.slice(0, -1).forEach(k => a = (a[k] ??= {})); a[ks.at(-1)] = v; }
+
+function queue(path, value) {
+  setPath(pending, path, value); if (cfg) setPath(cfg, path, value);
+  clearTimeout(saveTimer); saveTimer = setTimeout(flush, 260);
+  afterLocalChange();
+}
+async function flush() {
+  if (saving) { saveTimer = setTimeout(flush, 150); return; }
+  const patch = pending; pending = {}; saving = true;
+  try {
+    const res = await api("/api/config", patch);
+    cfg = res.config; cfgRev = res.rev; fill(); afterLocalChange();
+    const errs = (res.errors || []).filter(e => !e.includes("unbekannter"));
+    $("#cfg-err").textContent = errs.join(" · ");
+    toast("Gespeichert – Display übernimmt live");
+  } catch (e) { toast("Speichern fehlgeschlagen: " + e.message, true); }
+  saving = false;
+}
+
+// ---------------------------------------------------------- Formatierung
+const fmt = {
+  x: v => (+v).toFixed(2) + "×", pct: v => Math.round(v * 100) + " %", pct100: v => Math.round(v) + " %",
+  min: v => Math.round(v) + " min",
+  ms: v => (v / 1000).toFixed(2) + " s", mbs: v => (+v).toFixed(1) + " MB/s",
+};
+function bytes(n) {
+  if (n == null) return "–";
+  if (n >= 1048576) return (n / 1048576).toFixed(n >= 104857600 ? 0 : 1) + " MB/s";
+  if (n >= 1024) return Math.round(n / 1024) + " KB/s";
+  return Math.round(n) + " B/s";
+}
+function resetText(min) {
+  if (min == null || min < 0) return "–";
+  if (min >= 1440) return `${Math.floor(min / 1440)}d ${Math.floor(min % 1440 / 60)}h`;
+  if (min >= 60) return `${Math.floor(min / 60)}h ${min % 60}m`;
+  return `${min}m`;
+}
+
+// ------------------------------------------------------------- Bindings
+function bind() {
+  $$("[data-path]").forEach(el => {
+    const p = el.dataset.path;
+    if (el.classList.contains("seg")) {
+      el.addEventListener("click", ev => {
+        const b = ev.target.closest("button"); if (!b) return;
+        queue(p, "num" in el.dataset ? Number(b.dataset.value) : b.dataset.value); fill();
+      });
+    } else if (el.type === "checkbox") {
+      el.addEventListener("change", () => queue(p, el.checked));
+    } else if (el.type === "range") {
+      el.addEventListener("input", () => { queue(p, Number(el.value)); showOut(p, el.value); });
+    } else if (el.type === "number") {
+      el.addEventListener("change", () => queue(p, Number(el.value)));
+    } else {
+      el.addEventListener("change", () => queue(p, el.value));
+    }
+  });
+  $$("[data-alert]").forEach(el => el.addEventListener("change", () => {
+    const set = new Set(cfg.claude.alert_on);
+    el.checked ? set.add(el.dataset.alert) : set.delete(el.dataset.alert);
+    queue("claude.alert_on", ["permission", "question", "idle", "elicitation"].filter(k => set.has(k)));
+  }));
+  $$("[data-cmd]").forEach(b => b.addEventListener("click", async () => {
+    try { await api("/api/command", {name: b.dataset.cmd}); toast("Befehl gesendet: " + b.textContent); }
+    catch (e) { toast(e.message, true); }
+  }));
+  const acts = {
+    "refresh": ["/api/claude/refresh", "Claude-Limits werden abgefragt"],
+    "test-alert": ["/api/test-alert", "Test-Alarm gesendet"],
+    "chime": ["/api/chime-test", "Glocke ausgelöst"],
+    "demo": ["/api/demo-task", "Demo-Task gestartet"],
+    "dismiss": ["/api/dismiss", "Alarm verworfen"],
+    "focus": ["/api/focus", "Programm wird nach vorn geholt"],
+  };
+  $$("[data-act]").forEach(b => b.addEventListener("click", async () => {
+    const [path, msg] = acts[b.dataset.act];
+    try { await api(path, {}); toast(msg); poll(); } catch (e) { toast(e.message, true); }
+  }));
+  $("#reset").addEventListener("click", async () => {
+    if (!confirm("Alle Einstellungen auf Standard zurücksetzen?")) return;
+    const r = await api("/api/config/reset", {}); cfg = r.config; fill(); afterLocalChange(); toast("Zurückgesetzt");
+  });
+  $("#c-add").addEventListener("click", () => {
+    const d = [...cfg.custom_palette.dots]; if (d.length >= 6) return;
+    d.push("#FFFFFF"); queue("custom_palette.dots", d); queue("palette", "custom"); renderCustom();
+  });
+  $("#c-del").addEventListener("click", () => {
+    const d = [...cfg.custom_palette.dots]; if (d.length <= 2) return;
+    d.pop(); queue("custom_palette.dots", d); renderCustom();
+  });
+  $("#c-copy").addEventListener("click", () => {
+    const p = currentPalette();
+    queue("custom_palette.dots", [...p.dots]); queue("custom_palette.accent", p.accent); queue("palette", "custom");
+    renderCustom(); renderPalettes();
+  });
+  $("#accent").addEventListener("input", e => { queue("custom_palette.accent", e.target.value.toUpperCase()); queue("palette", "custom"); renderPalettes(); });
+}
+function showOut(p, v) { const o = $(`[data-out="${p}"]`); if (o) o.textContent = o.dataset.fmt ? fmt[o.dataset.fmt](v) : v; }
+function fill() {
+  if (!cfg) return;
+  $$("[data-path]").forEach(el => {
+    const v = getPath(cfg, el.dataset.path);
+    if (v === undefined || document.activeElement === el) return;
+    if (el.classList.contains("seg")) $$("button", el).forEach(b => b.classList.toggle("on", String(b.dataset.value) === String(v)));
+    else if (el.type === "checkbox") el.checked = !!v;
+    else el.value = v;
+    if (el.type === "range") showOut(el.dataset.path, v);
+  });
+  $$("[data-alert]").forEach(el => el.checked = cfg.claude.alert_on.includes(el.dataset.alert));
+  renderPalettes(); renderCustom();
+}
+
+// -------------------------------------------------------------- Paletten
+function currentPalette() {
+  if (!cfg) return {dots: ["#D95B26", "#A8D5F2", "#4A6B82", "#2C353D"], weights: [3, 4, 4, 2], accent: "#D95B26"};
+  if (cfg.palette === "custom") return {id: "custom", dots: cfg.custom_palette.dots, weights: cfg.custom_palette.dots.map(() => 1), accent: cfg.custom_palette.accent || cfg.custom_palette.dots[0]};
+  const p = palettes[cfg.palette] || palettes.terracotta_ice ||
+    {name: "Terracotta & Ice", dots: ["#D95B26", "#A8D5F2", "#4A6B82", "#2C353D"], weights: [3, 4, 4, 2], accent: "#D95B26"};
+  return {id: cfg.palette, ...p};
+}
+function renderPalettes() {
+  const box = $("#pals"); if (!cfg) return;
+  const items = Object.entries(palettes).map(([id, p]) => ({id, ...p}));
+  items.push({id: "custom", name: "Eigene Farben", dots: cfg.custom_palette.dots});
+  box.innerHTML = items.map(p => `<div class="pal ${cfg.palette === p.id ? "on" : ""}" data-id="${p.id}">
+      <div class="sw2">${p.dots.map(c => `<i style="background:${c}"></i>`).join("")}</div><div class="nm">${p.name}</div></div>`).join("");
+  $$(".pal", box).forEach(el => el.addEventListener("click", () => { queue("palette", el.dataset.id); renderPalettes(); }));
+}
+function renderCustom() {
+  if (!cfg) return;
+  const box = $("#custom");
+  const dots = cfg.custom_palette.dots;
+  if (box.children.length !== dots.length) {
+    box.innerHTML = dots.map((c, i) => `<div class="cc"><input type="color" data-i="${i}"><input type="text" data-i="${i}" maxlength="7"></div>`).join("");
+    $$("input", box).forEach(inp => inp.addEventListener(inp.type === "color" ? "input" : "change", () => {
+      let v = inp.value.trim().toUpperCase(); if (!v.startsWith("#")) v = "#" + v;
+      if (!/^#[0-9A-F]{6}$/.test(v)) { toast("Hex-Farbe wie #A8D5F2 eingeben", true); return; }
+      const d = [...cfg.custom_palette.dots]; d[+inp.dataset.i] = v;
+      queue("custom_palette.dots", d); queue("palette", "custom"); renderCustom(); renderPalettes();
+    }));
+  }
+  $$("input", box).forEach(inp => { if (document.activeElement !== inp) inp.value = dots[+inp.dataset.i]; });
+  const acc = $("#accent"); if (document.activeElement !== acc) acc.value = cfg.custom_palette.accent || dots[0];
+}
+function afterLocalChange() {
+  const p = currentPalette();
+  document.documentElement.style.setProperty("--accent", p.accent);
+  $$("#logo i").forEach((el, i) => el.style.background = p.dots[i % p.dots.length]);
+  if (cfg) {
+    matrix.configure(cfg.animation, p);
+    show.configure(cfg.animation, p);
+    const idle = cfg.animation.idle || "matrix";
+    if (idle !== "matrix") $("#pv-info").textContent = `${IDLE_NAMES[idle]}${idle === "wechsel" ? " (Vorschau alle 12 s, Display alle " + cfg.animation.cycle_min + " min)" : ""} · ${cfg.animation.speed.toFixed(2)}× · ${p.name || "Eigene Farben"}`;
+  }
+}
+
+// ------------------------------------------------------------ Live-Daten
+function spark(canvas, data, color, max) {
+  const dpr = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  if (!data || data.length < 2) return;
+  const m = max || Math.max(1, ...data), n = data.length;
+  g.beginPath();
+  data.forEach((v, i) => { const x = i / (n - 1) * w, y = h - 2 - (Math.min(v, m) / m) * (h - 4); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.strokeStyle = color; g.lineWidth = 1.5; g.stroke();
+  g.lineTo(w, h); g.lineTo(0, h); g.closePath(); g.globalAlpha = .15; g.fillStyle = color; g.fill(); g.globalAlpha = 1;
+}
+function barColor(pct, pace, paceOn) {
+  if (pct >= 100) return "var(--bad)";
+  if (paceOn && pace != null) return pct > pace + 1 ? "var(--warn)" : "var(--good)";
+  return pct >= 80 ? "var(--bad)" : pct >= 50 ? "var(--warn)" : "var(--good)";
+}
+function limitBlock(title, w, fable) {
+  if (!w) return "";
+  const paceOn = cfg && cfg.display.pace_marker;
+  const fw = fable != null ? Math.min(fable, 100) * 0.5 : null;
+  return `<div class="lim"><div class="top"><b>${w.pct} %</b><span class="pill">${title}</span></div>
+    <div class="bar"><i style="width:${Math.min(100, w.pct)}%;background:${barColor(w.pct, w.pace, paceOn)}"></i>
+    ${fw != null && fw > 0 ? `<em style="width:${Math.min(fw, w.pct)}%"></em>` : ""}
+    ${paceOn && w.pace != null ? `<u style="left:calc(${w.pace}% - 1px)"></u>` : ""}</div>
+    <div class="sub">Reset in ${resetText(w.reset_min)}${paceOn && w.pace != null ? ` · ${w.pct >= 100 ? "am Limit" : w.pct > w.pace + 1 ? "vor dem Plan" : "im Plan"}` : ""}</div></div>`;
+}
+const STATE_TXT = {ok: "aktuell", no_token: "keine Anmeldung", no_login: "nicht angemeldet", expired: "Token abgelaufen",
+  rejected: "Token abgelehnt", throttled: "pausiert (429)", offline: "offline", error: "Fehler", waiting: "wartet", disabled: "aus"};
+const WHY = {cpu: "CPU-Last", gpu: "GPU-Last", net: "Download", task: "Task", claude: "Claude arbeitet", alert: "Alert", manual: "manuell"};
+
+function render() {
+  if (!state) return;
+  const f = state.frame, m = state.metrics_full, h = state.history;
+  $("#ver").textContent = state.version;
+  // Chips
+  const devs = state.devices.filter(d => d.online);
+  const d0 = devs[0];
+  $("#c-dev").className = "dot " + (d0 ? "on" : (state.adb.devices || []).length ? "warn" : "");
+  $("#c-dev-t").innerHTML = d0 ? `Display: <b>verbunden</b> · ${d0.transport === "push" ? "adb forward" : "adb reverse"}` :
+    (state.adb.devices || []).length ? "Display: USB ok, App antwortet nicht" : "Display: <b>nicht verbunden</b>";
+  $("#c-mode").className = "dot " + (f.idle ? "" : "on");
+  $("#c-mode-t").innerHTML = f.idle ? "Modus: <b>Idle-Matrix</b>" : `Modus: <b>Aktiv</b> · ${WHY[f.why] || f.why || ""}`;
+  const c = f.claude;
+  $("#c-claude").className = "dot " + (!c ? "" : c.ok && !c.stale ? "on" : c.ok ? "warn" : "bad");
+  $("#c-claude-t").innerHTML = !c ? "Claude: aus" : c.ok ? `Claude: <b>${c.s ? c.s.pct + " %" : (c.w ? c.w.pct + " % Woche" : "–")}</b>` : `Claude: ${STATE_TXT[c.state] || c.state}`;
+  // Alert
+  $("#alert-card").style.display = f.alert ? "" : "none";
+  $("#alert-card").classList.toggle("alert", !!f.alert);
+  if (f.alert) $("#alert-text").textContent = `${f.alert.text}${f.alert.project ? " · " + f.alert.project : ""}` +
+    `${f.alert.opened ? " (geöffnet)" : ""}${f.alert.more > 0 ? "  +" + f.alert.more + " weitere" : ""}`;
+  const nf = state.notifications || {};
+  $("#notif-info").textContent = `Windows-Mitteilungen: ${nf.status || "aus"}` +
+    ((nf.seen || []).length ? ` · zuletzt gesehen: ${nf.seen.map(x => x.name).join(", ")}` : "");
+  // Metriken
+  const p = currentPalette(), col = i => p.dots[i % p.dots.length];
+  $("#gpu-src").textContent = "GPU-Quelle: " + state.gpu_source;
+  $("#m-cpu").textContent = m.cpu != null ? Math.round(m.cpu) + " %" : "–";
+  $("#m-cpu-s").textContent = m.cores ? m.cores + " Threads" + (m.cpu_temp ? ` · ${Math.round(m.cpu_temp)} °C` : "") : "";
+  $("#m-gpu").textContent = m.gpu != null ? Math.round(m.gpu) + " %" : "n. v.";
+  $("#m-gpu-s").textContent = (m.gpu_name || "") + (m.vram_gb != null ? ` · ${m.vram_gb.toFixed(1)} GB` : "");
+  $("#m-ram").textContent = Math.round(m.ram) + " %";
+  $("#m-ram-s").textContent = `${m.ram_used_gb.toFixed(1)} / ${m.ram_total_gb.toFixed(0)} GB`;
+  $("#m-net").textContent = bytes(m.down);
+  $("#m-net-s").textContent = "↑ " + bytes(m.up);
+  spark($("#h-cpu"), h.cpu.slice(-60), col(0), 100);
+  spark($("#h-gpu"), h.gpu.slice(-60), col(1), 100);
+  spark($("#h-net"), h.down.slice(-60), col(2));
+  // Claude
+  const cb = $("#cl-body");
+  if (!c) cb.innerHTML = `<div class="empty">Claude-Anzeige ist ausgeschaltet (Metriken → Claude).</div>`;
+  else if (!c.ok) cb.innerHTML = `<div class="empty">${c.msg || STATE_TXT[c.state] || "–"}</div>`;
+  else if (c.acct === "ent") cb.innerHTML = limitBlock("Ausgaben", {pct: c.spend.pct, reset_min: -1, pace: null}) + `<div class="sub">Reset ${c.spend.reset}</div>`;
+  else cb.innerHTML = (c.acct === "week" ? "" : (c.s ? limitBlock("Sitzung", c.s) : `<div class="lim"><div class="top"><b>–</b><span class="pill">Sitzung</span></div><div class="sub">kein 5-h-Fenster aktiv</div></div>`)) + limitBlock("Woche", c.w, c.fable);
+  if (c) $("#cl-meta").textContent = [c.label, c.source === "cli" ? "über claude /usage" : c.source === "endpoint" ? "über Usage-Endpunkt" : "",
+    STATE_TXT[c.state] || c.state, c.age_s != null ? `vor ${Math.round(c.age_s / 60)} min` : "", c.stale ? "veraltet" : "",
+    c.next_s != null ? `nächste Abfrage in ${Math.round(c.next_s / 60)} min` : ""].filter(Boolean).join(" · ");
+  // Hooks
+  const a = f.act;
+  $("#hk").innerHTML = `<dt>Hooks</dt><dd>${a.hooks ? "aktiv (Ereignisse empfangen)" : "noch keine Ereignisse – Hooks installiert?"}</dd>
+    <dt>Status</dt><dd>${a.working ? "Claude arbeitet" : "ruhig"} · Aktivität ${a.a}/3 · ${a.n} Sitzung${a.n === 1 ? "" : "en"}</dd>
+    <dt>Projekt</dt><dd>${a.project || "–"}</dd>`;
+  // Gerät
+  const ad = state.adb, dv = d0 || state.devices[0];
+  const adbDev = (ad.devices || [])[0];
+  const rows = [];
+  rows.push(["adb", ad.adb ? ad.adb : `<span class="err">${ad.error || "nicht gefunden"}</span>`]);
+  if (adbDev) rows.push(["USB-Gerät", `${adbDev.model || adbDev.serial} · ${adbDev.mode === "forward" ? "adb forward (Push)" : adbDev.mode === "reverse" ? "adb reverse (Poll)" : adbDev.mode}${adbDev.push_connected === false ? " · App nicht erreichbar" : ""}`]);
+  if (adbDev) rows.push(["Root/LED-Rechte", adbDev.root === true ? "ok" : adbDev.root === false ? `<span class="err">fehlgeschlagen</span>` : "…"]);
+  if (Object.keys(ad.other || {}).length) rows.push(["Weitere", Object.entries(ad.other).map(([s, st]) => `${s}: ${st}`).join(", ")]);
+  if (dv) {
+    rows.push(["App", `${dv.online ? "online" : "offline"} · ${dv.mode || "–"} · ${dv.fps ? dv.fps + " FPS" : ""} · ${dv.w || "?"}×${dv.h || "?"}`]);
+    rows.push(["Akku", `${dv.bat != null ? dv.bat + " %" : "–"} · ${dv.temp != null ? dv.temp + " °C" : "–"} · ${dv.plug || "–"}`]);
+    rows.push(["LEDs", `${dv.led || "–"}${dv.leds ? " (" + dv.leds + ")" : ""}`]);
+  } else rows.push(["App", "hat sich noch nicht gemeldet"]);
+  $("#dev").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  // Tasks
+  const tasks = f.tasks || [];
+  $("#tasks").innerHTML = tasks.length ? tasks.map(t => `<div class="task"><div class="t"><span>${t.label}</span><span>${t.progress == null ? "läuft" : Math.round(t.progress) + " %"}${t.eta != null ? " · noch " + resetText(Math.ceil(t.eta / 60)) : ""}</span></div>
+     <div class="bar"><i style="width:${t.progress == null ? 100 : t.progress}%;${t.progress == null ? "opacity:.35" : ""};background:${t.state === "error" ? "var(--bad)" : "var(--accent)"}"></i></div>
+     <div class="sub">${t.state === "done" ? "fertig" : t.state === "error" ? "Fehler" : t.detail || ""}</div></div>`).join("") : `<div class="empty">Keine laufenden Tasks.</div>`;
+}
+
+async function poll() {
+  try {
+    state = await api("/api/state");
+    if (state.config_rev !== cfgRev && !Object.keys(pending).length && !saving) {
+      cfg = state.config; cfgRev = state.config_rev; fill(); afterLocalChange();
+    }
+    render();
+  } catch (e) { $("#c-dev-t").textContent = "Bridge nicht erreichbar"; }
+}
+
+// ============================================================ Slime-Matrix
+// Gleicher Algorithmus wie in der Android-App (MatrixScene.java).
+const TAU = Math.PI * 2;
+const easeInOut = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+// Größte Spannweite eines diagonalen Halses, bei der er zu den beiden anderen Punkten seiner
+// 2x2-Zelle noch `keep` des normalen Punktabstands hält (wie NeckPaths.diagonalLimit in der App).
+function diagonalLimit(rr, keep) {
+  const d = Math.SQRT2, target = keep * (1 - 2 * rr);
+  const gap = v => {
+    const a = v * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+    let h = rr * Math.min(v * 2.4, Math.max(0, (d - 2 * rr * ca) / (2 * rr)));
+    if (ca > 1e-3) h = Math.min(h, 1.17 * rr * sa / ca);
+    const p0x = rr * ca, p0y = rr * sa, p3x = d - rr * ca, c1x = p0x + h * sa, c1y = p0y - h * ca, c2x = p3x - h * sa;
+    let m = Infinity;
+    for (let i = 0; i <= 64; i++) {
+      const t = i / 64, u = 1 - t;
+      const x = u*u*u*p0x + 3*u*u*t*c1x + 3*u*t*t*c2x + t*t*t*p3x, y = u*u*u*p0y + 3*u*u*t*c1y + 3*u*t*t*c1y + t*t*t*p0y;
+      m = Math.min(m, Math.hypot(x - d / 2, y - d / 2) - rr);
+    }
+    return m;
+  };
+  let lo = .25, hi = 1;
+  for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (gap(mid) >= target) lo = mid; else hi = mid; }
+  return lo;
+}
+function hex2rgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function rgb(c) { return `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`; }
+function lerpC(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+
+class Matrix {
+  constructor(canvas) {
+    this.cv = canvas; this.g = canvas.getContext("2d");
+    this.p = {cols: 14, rows: 8, dot_size: .4, diagonal: true, density: .45, speed: 1};
+    this.pal = {dots: ["#D95B26", "#A8D5F2", "#4A6B82", "#2C353D"], weights: [3, 4, 4, 2]};
+    this.cols = this.pal.dots.map(hex2rgb);
+    this.t = 0; this.spawnT = 0; this.driftT = 1;
+    this.build();
+  }
+  configure(anim, pal) {
+    const geo = anim.cols !== this.p.cols || anim.rows !== this.p.rows;
+    this.p = {...anim};
+    const palKey = JSON.stringify(pal.dots) + JSON.stringify(pal.weights);
+    if (palKey !== this.palKey) { this.palKey = palKey; this.setPalette(pal); }
+    if (geo) this.build(); else this.layout();
+    $("#pv-info").textContent = `${anim.cols}×${anim.rows} · ${anim.speed.toFixed(2)}× · ${pal.name || "Eigene Farben"}`;
+  }
+  pick() {
+    const w = this.pal.weights || this.pal.dots.map(() => 1), sum = w.reduce((a, b) => a + b, 0);
+    let r = Math.random() * sum; for (let i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) return i; } return 0;
+  }
+  setPalette(pal) {
+    this.pal = pal; const newCols = pal.dots.map(hex2rgb);
+    if (this.dots) {
+      const w = this.W || 854;
+      this.dots.forEach(d => {
+        const ci = d.ci < newCols.length ? d.ci : this.pick();
+        d.pop = {t: -(d.x / w) * 0.7, dur: .7, from: d.ci, to: ci, fromRGB: d.rgb};
+        d.ci = ci;
+      });
+      this.bridges.forEach(b => this.release(b, .25));
+    }
+    this.cols = newCols;
+  }
+  build() {
+    const {cols, rows} = this.p;
+    this.dots = []; this.bridges = []; this.by = new Map();
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
+      this.dots.push({c, r, ci: this.pick(), deg: 0, links: [], ph: Math.random() * TAU, pop: null, rgb: null});
+    this.layout();
+  }
+  layout() {
+    const W = this.cv.width, H = this.cv.height, {cols, rows} = this.p;
+    const m = H * .035, pitch = Math.min((W - 2 * m) / cols, (H - 2 * m) / rows);
+    this.pitch = pitch; this.R = pitch * this.p.dot_size; this.W = W;
+    this.diagMax = diagonalLimit(this.p.dot_size, 0.95);
+    const ox = (W - pitch * cols) / 2, oy = (H - pitch * rows) / 2;
+    this.dots.forEach(d => { d.x = ox + (d.c + .5) * pitch; d.y = oy + (d.r + .5) * pitch; });
+  }
+  idx(c, r) { return (c < 0 || r < 0 || c >= this.p.cols || r >= this.p.rows) ? -1 : r * this.p.cols + c; }
+  key(a, b) { return a < b ? a + ":" + b : b + ":" + a; }
+  release(b, dur) { if (b.phase !== "shrink") { b.phase = "shrink"; b.t = 0; b.dur = dur; b.from = b.v; } }
+  trySpawn() {
+    const D = this.dots, n = D.length, {cols} = this.p;
+    const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    if (this.p.diagonal) dirs.push([1, 1], [-1, 1], [1, -1], [-1, -1]);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      let a;
+      const ends = D.filter(d => d.deg === 1 && !d.pop);
+      a = (ends.length && Math.random() < .7) ? ends[Math.random() * ends.length | 0] : D[Math.random() * n | 0];
+      if (a.deg >= 2 || a.pop) continue;
+      const [dc, dr] = dirs[Math.random() * dirs.length | 0];
+      const bi = this.idx(a.c + dc, a.r + dr); if (bi < 0) continue;
+      const b = D[bi], ai = a.r * cols + a.c;
+      if (b.ci !== a.ci || b.deg >= 2 || b.pop || this.by.has(this.key(ai, bi))) continue;
+      if (dc !== 0 && dr !== 0) {  // diagonale Kreuzungen vermeiden
+        const x1 = this.idx(a.c + dc, a.r), x2 = this.idx(a.c, a.r + dr);
+        if (x1 >= 0 && x2 >= 0 && this.by.has(this.key(x1, x2))) continue;
+      }
+      if (!this.shapeOk(ai, bi)) continue;
+      const s = this.p.speed;
+      const br = {a: ai, b: bi, diag: dc !== 0 && dr !== 0, phase: "grow", t: 0, dur: (1.2 + Math.random()) / s,
+                  hold: (2.5 + Math.random() * 5) / s, v: 0, wob: Math.random() * TAU};
+      this.bridges.push(br); this.by.set(this.key(ai, bi), br); a.deg++; b.deg++;
+      a.links.push(bi); b.links.push(ai);
+      return true;
+    }
+    return false;
+  }
+  // Ketten bleiben Linien: keine Ringe, keine spitzen 45°-Knicke (Grad <= 2 = keine Zweige)
+  shapeOk(ai, bi) { return !this.inChain(ai, bi) && this.bendOk(ai, bi) && this.bendOk(bi, ai); }
+  bendOk(at, to) {
+    const D = this.dots, A = D[at];
+    if (!A.links.length) return true;
+    const P = D[A.links[0]], T = D[to];
+    return (P.c - A.c) * (T.c - A.c) + (P.r - A.r) * (T.r - A.r) <= 0;
+  }
+  inChain(start, target) {
+    const D = this.dots;
+    for (const first of D[start].links) {
+      let prev = start, curr = first;
+      for (let guard = 0; curr !== undefined && guard < D.length; guard++) {
+        if (curr === target) return true;
+        const next = D[curr].links.find(x => x !== prev);
+        prev = curr; curr = next;
+      }
+    }
+    return false;
+  }
+  step(dt) {
+    const s = this.p.speed, D = this.dots;
+    this.t += dt;
+    const target = Math.round(this.p.density * D.length * .45);
+    this.spawnT -= dt;
+    if (this.spawnT <= 0) {
+      this.spawnT = (.12 + Math.random() * .45) / s;
+      if (this.bridges.length < target) this.trySpawn();
+      else if (this.bridges.length > target + 2) { const b = this.bridges.find(b => b.phase === "hold"); if (b) this.release(b, (.9 + Math.random() * .7) / s); }
+    }
+    for (const b of this.bridges) {
+      b.t += dt; const u = Math.min(1, b.t / b.dur);
+      if (b.phase === "grow") { b.v = easeInOut(u); if (u >= 1) { b.phase = "hold"; b.t = 0; } }
+      else if (b.phase === "hold") { b.v = .93 + .07 * Math.cos(this.t * 1.6 * s + b.wob); if (b.t >= b.hold) this.release(b, (.9 + Math.random() * .7) / s); }
+      else { b.v = (b.from ?? 1) * (1 - u * u); if (b.v < .1 && u > .5) b.v = 0; }
+    }
+    this.bridges = this.bridges.filter(b => {
+      if (b.phase === "shrink" && (b.t >= b.dur || b.v <= 0)) {
+        D[b.a].deg--; D[b.b].deg--; this.by.delete(this.key(b.a, b.b));
+        D[b.a].links = D[b.a].links.filter(x => x !== b.b); D[b.b].links = D[b.b].links.filter(x => x !== b.a);
+        return false;
+      }
+      return true;
+    });
+    this.driftT -= dt;
+    if (this.driftT <= 0) {
+      this.driftT = (1.2 + Math.random() * 1.8) / s;
+      const free = D.filter(d => d.deg === 0 && !d.pop);
+      if (free.length) {
+        const d = free[Math.random() * free.length | 0];
+        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dc, dr]) => this.idx(d.c + dc, d.r + dr)).filter(i => i >= 0).map(i => D[i].ci).filter(ci => ci !== d.ci);
+        const ci = nb.length && Math.random() < .55 ? nb[Math.random() * nb.length | 0] : this.pick();
+        if (ci !== d.ci) { d.pop = {t: 0, dur: .8 / Math.min(2, s), from: d.ci, to: ci}; d.ci = ci; }
+      }
+    }
+    for (const d of D) if (d.pop) { d.pop.t += dt; if (d.pop.t >= d.pop.dur) d.pop = null; }
+  }
+  neck(g, D, v) {  // Slime-Hals zwischen (0,0) und (D,0), Radius R, Spannweite v (0..1)
+    const r = this.R, a = v * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+    let L = r * Math.min(v * 2.4, Math.max(0, (D - 2 * r * ca) / (2 * r)));
+    if (ca > 1e-3) L = Math.min(L, 1.17 * r * sa / ca);
+    const p1x = r * ca, py = r * sa, p3x = D - r * ca;
+    g.beginPath(); g.moveTo(p1x, py);
+    g.bezierCurveTo(p1x + L * sa, py - L * ca, p3x - L * sa, py - L * ca, p3x, py);
+    g.lineTo(p3x, -py);
+    g.bezierCurveTo(p3x - L * sa, -py + L * ca, p1x + L * sa, -py + L * ca, p1x, -py);
+    g.closePath(); g.fill();
+  }
+  draw() {
+    const g = this.g, W = this.cv.width, H = this.cv.height, D = this.dots, s = this.p.speed;
+    g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+    // 1) Farbe und Skalierung jedes Punkts (Farbwechsel "poppen": schrumpfen, umfärben, wachsen)
+    for (const d of D) {
+      let sc = 1, col = this.cols[d.ci] || [255, 255, 255];
+      if (d.pop) {
+        const u = Math.max(0, d.pop.t / d.pop.dur);
+        const old = d.pop.fromRGB || this.cols[d.pop.from] || col;
+        if (d.pop.t < 0) col = old;
+        else { sc = Math.abs(Math.cos(u * Math.PI)); sc = sc * sc * (3 - 2 * sc); if (u < .5) col = old; }
+      } else if (d.deg === 0) sc = 1 - .05 * (.5 + .5 * Math.sin(this.t * TAU / 4.5 * s + d.ph));
+      d.cur = col; d.sc = sc;
+    }
+    // 2) Slime-Brücken in der aktuellen Farbe ihres Startpunkts
+    for (const b of this.bridges) {
+      if (b.v <= .01) continue;
+      const A = D[b.a], B = D[b.b];
+      g.save(); g.translate(A.x, A.y); g.rotate(Math.atan2(B.y - A.y, B.x - A.x));
+      g.fillStyle = rgb(A.cur);
+      this.neck(g, Math.hypot(B.x - A.x, B.y - A.y), Math.min(1, b.v) * (b.diag ? this.diagMax : 1));
+      g.restore();
+    }
+    // 3) Punkte obenauf (verdecken die Sehnen der Brücken)
+    for (const d of D) {
+      g.fillStyle = rgb(d.cur);
+      g.beginPath(); g.arc(d.x, d.y, this.R * d.sc, 0, TAU); g.fill();
+      if (!d.pop) d.rgb = d.cur;
+    }
+  }
+}
+
+// ------------------------------------------------- Kugel & 3D-Formen (wie ShowScene.java in der App)
+const S_ENTER = 1.5, S_HOLD = 7, S_MORPH = 1.8, S_STAG = .6, S_CAM = 3.2, S_N = 360, S_K = 12, S_WAVE = 5;
+const S_G = [1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1];
+const S_SIZE = [1, .95, .9, .85, 1, .95, .95, .8, .95, 1.3, 1, .95];
+const SHAPE_NAMES = ["Kugel", "Donut", "Knoten", "Galaxie", "DNA", "Welle", "Möbius", "Lorenz", "Atom", "Würfel", "Herz", "Tornado"];
+function sEase(u) { return u <= 0 ? 0 : u >= 1 ? 1 : u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; }
+function sHash(j, s) { const v = Math.sin(j * 12.9898 + s * 78.233) * 43758.5453; return v - Math.floor(v); }
+function buildShapes3d() {
+  const golden = Math.PI * (3 - Math.sqrt(5)), all = [];
+  for (let k = 0; k < S_K; k++) {
+    const n = S_N / S_G[k], tmp = [];
+    if (k === 7) {                     // Lorenz-Attraktor
+      let x = .1, y = 0, z = 0; const dt = .008;
+      const st = () => { const dx = 10 * (y - x), dy = x * (28 - z) - y, dz = x * y - 8 / 3 * z; x += dx * dt; y += dy * dt; z += dz * dt; };
+      for (let s = 0; s < 1500; s++) st();
+      for (let j = 0; j < n; j++) { for (let s = 0; s < 3; s++) st(); tmp.push([x / 22, -(z - 25) / 22, y / 22]); }
+    } else for (let j = 0; j < n; j++) {
+      const s = j / n; let p;
+      switch (k) {
+        case 0: { const yy = 1 - 2 * (j + .5) / n, rr = Math.sqrt(1 - yy * yy), th = golden * j; p = [Math.cos(th) * rr, yy, Math.sin(th) * rr]; break; }
+        case 1: { const a = j % 24, b = (j / 24) | 0, u = 2 * Math.PI * (a + .5 * (b & 1)) / 24, v = 2 * Math.PI * b / 15, rr = .68 + .3 * Math.cos(v); p = [rr * Math.cos(u), .3 * Math.sin(v), rr * Math.sin(u)]; break; }
+        case 2: {
+          const tt = 2 * Math.PI * ((j / 3) | 0) / 120, ring = 2 * Math.PI * (j % 3) / 3 + tt * 3, rr = 2 + Math.cos(3 * tt);
+          const cx = rr * Math.cos(2 * tt) / 3.2, cy = rr * Math.sin(2 * tt) / 3.2, cz = Math.sin(3 * tt) / 3.2, nx = Math.cos(2 * tt), ny = Math.sin(2 * tt), off = .075;
+          p = [cx + off * Math.cos(ring) * nx, cz + off * Math.sin(ring), cy + off * Math.cos(ring) * ny]; break;
+        }
+        case 3: {
+          if (j < 50) { const rr = .18 * Math.cbrt(sHash(j, 1)), th = 2 * Math.PI * sHash(j, 2), ph = Math.acos(2 * sHash(j, 3) - 1); p = [rr * Math.sin(ph) * Math.cos(th), rr * Math.cos(ph) * .6, rr * Math.sin(ph) * Math.sin(th)]; }
+          else { const arm = j & 1, q = (((j - 50) / 2) | 0) / 155, rr = .15 + .85 * q + (sHash(j, 4) - .5) * .08, th = arm * Math.PI + q * 3.4 * Math.PI + (sHash(j, 5) - .5) * .45 * (1.2 - q); p = [rr * Math.cos(th), (sHash(j, 6) - .5) * .1 * (1 - q), rr * Math.sin(th)]; }
+          break;
+        }
+        case 4: {
+          if (j < 240) { const q = ((j / 2) | 0) / 120, a = q * 4 * Math.PI + (j & 1) * Math.PI; p = [.42 * Math.cos(a), -1 + 2 * q, .42 * Math.sin(a)]; }
+          else { const rung = ((j - 240) / 10) | 0, m = (j - 240) % 10, q = (rung + .5) / 12, a = q * 4 * Math.PI, f = -1 + 2 * (m + .5) / 10; p = [.42 * Math.cos(a) * f, -1 + 2 * q, .42 * Math.sin(a) * f]; }
+          break;
+        }
+        case 5: p = [-1 + 2 * (j % 20) / 19, 0, -.9 + 1.8 * ((j / 20) | 0) / 17]; break;
+        case 6: { const u = 2 * Math.PI * (j % 36) / 36, v = -.32 + .64 * ((j / 36) | 0) / 9, rr = .8 + v * Math.cos(u / 2); p = [rr * Math.cos(u), v * Math.sin(u / 2), rr * Math.sin(u)]; break; }
+        case 8: {
+          if (j < 60) { const yy = 1 - 2 * (j + .5) / 60, rr = Math.sqrt(1 - yy * yy), th = golden * j; p = [.16 * Math.cos(th) * rr, .16 * yy, .16 * Math.sin(th) * rr]; }
+          else { const orb = ((j - 60) / 100) | 0, a = 2 * Math.PI * ((j - 60) % 100) / 100, tl = orb * Math.PI / 3, ox = .95 * Math.cos(a), oz = .95 * Math.sin(a) * .35, oy = .95 * Math.sin(a); p = [ox * Math.cos(tl) - oy * Math.sin(tl), ox * Math.sin(tl) + oy * Math.cos(tl), oz]; }
+          break;
+        }
+        case 9: {
+          const e = (j / 10) | 0, f = -.65 + 1.3 * (j % 10) / 9, a = .65, P = (e & 1) ? a : -a, Q = ((e >> 1) & 1) ? a : -a;
+          p = e < 4 ? [f, P, Q] : e < 8 ? [P, f, Q] : [P, Q, f]; break;
+        }
+        case 10: {
+          const layer = (j / 60) | 0, th = 2 * Math.PI * (j % 60) / 60, z = -.3 + .6 * layer / 5, sc = Math.sqrt(Math.max(.05, 1 - (z / .36) ** 2)), sn = Math.sin(th);
+          const hx = 16 * sn ** 3 / 17, hy = (13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th)) / 17;
+          p = [hx * sc * .9, (hy * sc + .05) * .9, z]; break;
+        }
+        default: { const rr = .12 + .78 * s + (sHash(j, 7) - .5) * .06, a = s * 16 * Math.PI; p = [rr * Math.cos(a), -1 + 2 * s, rr * Math.sin(a)]; }
+      }
+      tmp.push(p);
+    }
+    all.push(Array.from({length: S_N}, (_, i) => tmp[(i / S_G[k]) | 0].slice()));
+  }
+  return all;
+}
+class Show {
+  constructor(canvas) {
+    this.cv = canvas; this.g = canvas.getContext("2d"); this.N = S_N; this.mode = 1; this.t = 0; this.speed = 1;
+    this.shp = buildShapes3d(); this.waveBase = this.shp[S_WAVE].map(p => p.slice());
+    this.M = [1, 0, 0, 0, 1, 0, 0, 0, 1]; this.rotate(0, .38); this.velYaw = 0; this.velPitch = 0; this.dragging = false;
+    this.shapeA = Math.random() * S_K | 0; this.shapeB = (this.shapeA + 1 + (Math.random() * (S_K - 1) | 0)) % S_K; this.shapeT = 0;
+    this.p = Array.from({length: S_N}, () => ({x: 0, y: 0, r: 0, c: [0, 0, 0], z: 0}));
+    this.order = [...Array(S_N).keys()]; this.enterT = 99; this.from = null; this.leave = null; this.leaveT = 0;
+    this.configure({speed: 1}, {dots: ["#D95B26", "#A8D5F2", "#4A6B82", "#2C353D"], weights: [3, 4, 4, 2]});
+    let lx = 0, ly = 0, lt = 0;
+    canvas.style.cursor = "grab";
+    canvas.addEventListener("pointerdown", e => { if (pvScene === 0) return; this.dragging = true; lx = e.offsetX; ly = e.offsetY; lt = e.timeStamp; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing"; });
+    canvas.addEventListener("pointermove", e => {
+      if (!this.dragging) return;
+      const sc = canvas.width / canvas.clientWidth, dx = (e.offsetX - lx) * sc, dy = (e.offsetY - ly) * sc, dt = Math.max(.008, Math.min(.1, (e.timeStamp - lt) / 1000));
+      const k = 3.2 / Math.min(canvas.width, canvas.height), yaw = dx * k, pitch = -dy * k;
+      this.rotate(yaw, pitch); this.velYaw = .5 * this.velYaw + .5 * yaw / dt; this.velPitch = .5 * this.velPitch + .5 * pitch / dt;
+      lx = e.offsetX; ly = e.offsetY; lt = e.timeStamp;
+    });
+    const up = () => { this.dragging = false; canvas.style.cursor = "grab"; this.velYaw = Math.max(-9, Math.min(9, this.velYaw)); this.velPitch = Math.max(-9, Math.min(9, this.velPitch)); };
+    canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+  }
+  rotate(yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), M = this.M;
+    const R = [cy, sy * sp, sy * cp, 0, cp, -sp, -sy, cy * sp, cy * cp], T = new Array(9);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) T[r * 3 + c] = R[r * 3] * M[c] + R[r * 3 + 1] * M[3 + c] + R[r * 3 + 2] * M[6 + c];
+    this.M = T;
+  }
+  configure(anim, pal) {
+    this.speed = anim.speed || 1; this.pal = pal.dots.map(hex2rgb);
+    const w = pal.weights || pal.dots.map(() => 1), lum = c => (.2126 * c[0] + .7152 * c[1] + .0722 * c[2]) / 255;
+    this.bright = this.pal.filter(c => lum(c) >= .14); if (!this.bright.length) this.bright = [this.pal[0]];
+    const sum = Math.max(1, w.reduce((a, b) => a + Math.max(0, b), 0));
+    this.band = this.shp[0].map(([, y]) => { const v = ((y + 1) * .5 * 2) % 1 * sum; let acc = 0; for (let j = 0; j < w.length; j++) { acc += Math.max(0, w[j]); if (v < acc) return j; } return w.length - 1; });
+  }
+  setMode(m) { this.mode = m === 2 ? 2 : 1; this.shapeT = 0; }
+  enterFrom(dots, R) { this.from = this.p.map((_, i) => { const d = dots[i % dots.length]; return {x: d.x, y: d.y, r: i < dots.length ? R * (d.sc || 1) : 0, c: d.cur || d.rgb || [255, 255, 255]}; }); this.enterT = 0; this.leave = null; }
+  switchTo(m) { this.from = this.p.map(q => ({x: q.x, y: q.y, r: q.r, c: q.c})); this.setMode(m); this.enterT = 0; this.leave = null; }
+  leaveTo(dots, R) { this.leave = this.p.map((_, i) => { const d = dots[i % dots.length]; return {x: d.x, y: d.y, r: i < dots.length ? R * (d.sc || 1) : 0, c: d.cur || d.rgb || [255, 255, 255]}; }); this.leaveT = 0; }
+  leaveDone() { return this.leave && this.leaveT >= S_ENTER + S_STAG; }
+  gradient(q) { const b = this.bright, n = b.length; if (n === 1) return b[0]; const f = q * n, a = (f | 0) % n; let u = f - (f | 0); u = u * u * (3 - 2 * u); return lerpC(b[a], b[(a + 1) % n], u); }
+  step(dt) {
+    this.t += dt; const t = this.t;
+    if (!this.dragging) { const a = Math.min(1, dt * 1.4); this.velYaw += (.38 * this.speed - this.velYaw) * a; this.velPitch -= this.velPitch * a; this.rotate(this.velYaw * dt, this.velPitch * dt); }
+    const kugel = this.mode === 1;
+    if (!kugel) {
+      this.shapeT += dt * Math.max(.5, this.speed);
+      if (this.shapeT >= S_HOLD + S_MORPH + S_STAG) { this.shapeA = this.shapeB; const nb = Math.random() * (S_K - 1) | 0; this.shapeB = nb >= this.shapeA ? nb + 1 : nb; this.shapeT = 0; }
+      if (this.shapeA === S_WAVE || this.shapeB === S_WAVE) {
+        const tt = t * this.speed;
+        this.waveBase.forEach(([wx, , wz], i) => { const d = Math.hypot(wx, wz); this.shp[S_WAVE][i][1] = .2 * Math.sin(d * 7 - tt * 2.2) * (1.1 - .5 * d); });
+      }
+    }
+    const W = this.cv.width, H = this.cv.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) * .4, M = this.M, N = S_N;
+    const A = this.shp[kugel ? 0 : this.shapeA], B = this.shp[kugel ? 0 : this.shapeB], sA = kugel ? 1 : S_SIZE[this.shapeA], sB = kugel ? 1 : S_SIZE[this.shapeB];
+    const morphing = !kugel && this.shapeT > S_HOLD, wave = (t * .11 * this.speed) % 1 * 2.8 - 1.4, breathe = 1 + .015 * Math.sin(t * 1.1);
+    this.enterT += dt; if (this.leave) this.leaveT += dt;
+    for (let i = 0; i < N; i++) {
+      let [ox, oy, oz] = A[i], size = sA;
+      if (morphing) { const e = sEase((this.shapeT - S_HOLD - S_STAG * i / N) / S_MORPH); if (e > 0) { ox += (B[i][0] - ox) * e; oy += (B[i][1] - oy) * e; oz += (B[i][2] - oz) * e; size += (sB - size) * e; } }
+      const px = M[0] * ox + M[1] * oy + M[2] * oz, py = M[3] * ox + M[4] * oy + M[5] * oz, pz = M[6] * ox + M[7] * oy + M[8] * oz;
+      const p = S_CAM / (S_CAM - pz) * breathe, d = Math.max(0, Math.min(1, (pz + 1) * .5)), base = R * .026 * size;
+      let x = cx + R * px * p, y = cy - R * py * p, r, c;
+      if (kugel) {
+        const dw = (this.shp[0][i][1] - wave) * 7, bump = Math.exp(-dw * dw), f = Math.min(1.15, .16 + .84 * d + .35 * bump);
+        r = base * (.45 + .8 * d) * p * (1 + .55 * bump); c = this.pal[this.band[i] % this.pal.length].map(v => Math.min(255, v * f));
+      } else {
+        const q = (i / N + t * .04 * this.speed) % 1, spv = ((i / N - (t * .22 * this.speed) % 1 + 1.5) % 1) - .5, sp = Math.exp(-spv * spv * 220), f = Math.min(1.25, .22 + .85 * d + .35 * sp);
+        r = base * (.45 + .8 * d) * p * (1 + .6 * sp); c = this.gradient(q).map(v => Math.min(255, v * f));
+      }
+      const dl = S_STAG * i / N;
+      if (this.from && this.enterT < S_ENTER + S_STAG) { const e = sEase((this.enterT - dl) / S_ENTER), f = this.from[i]; x = f.x + (x - f.x) * e; y = f.y + (y - f.y) * e; r = f.r + (r - f.r) * e; c = lerpC(f.c, c, e); }
+      if (this.leave) { const e = sEase((this.leaveT - dl) / S_ENTER), l = this.leave[i]; x += (l.x - x) * e; y += (l.y - y) * e; r += (l.r - r) * e; c = lerpC(c, l.c, e); }
+      Object.assign(this.p[i], {x, y, r, c, z: pz});
+    }
+    this.order.sort((a, b) => this.p[a].z - this.p[b].z);
+  }
+  draw() {
+    const g = this.g; g.fillStyle = "#000"; g.fillRect(0, 0, this.cv.width, this.cv.height);
+    for (const i of this.order) { const q = this.p[i]; if (q.r < .35) continue; g.fillStyle = rgb(q.c); g.beginPath(); g.arc(q.x, q.y, q.r, 0, TAU); g.fill(); }
+    if (this.mode === 2) {
+      const morph = this.shapeT > S_HOLD, name = SHAPE_NAMES[morph ? this.shapeB : this.shapeA];
+      g.fillStyle = "rgba(255,255,255,.35)"; g.font = "15px system-ui"; g.fillText(name, 14, this.cv.height - 14);
+    }
+  }
+}
+
+const matrix = new Matrix($("#pv"));
+const show = new Show($("#pv"));
+let pvScene = 0, pvIdx = 0, pvCycle = 0;
+const IDLE_NAMES = {matrix: "Slime-Matrix", kugel: "Kugel", formen: "Formen", wechsel: "Wechsel"};
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const mode = cfg ? cfg.animation.idle || "matrix" : "matrix";
+  let want = {kugel: 1, formen: 2}[mode] || 0;
+  if (mode === "wechsel") { pvCycle += dt; if (pvCycle > 12) { pvCycle = 0; pvIdx = (pvIdx + 1) % 3; } want = pvIdx; }
+  if (show.leaveDone()) { show.leave = null; pvScene = 0; }
+  if (want !== pvScene && !show.leave) {
+    if (pvScene === 0) { show.setMode(want); show.enterFrom(matrix.dots, matrix.R); pvScene = want; }
+    else if (want === 0) show.leaveTo(matrix.dots, matrix.R);
+    else { show.switchTo(want); pvScene = want; }
+  }
+  if (pvScene === 0) { matrix.step(dt); matrix.draw(); } else { show.step(dt); show.draw(); }
+  requestAnimationFrame(frame);
+}
+
+(async function init() {
+  bind();
+  try { palettes = await api("/api/palettes"); } catch (e) { palettes = {}; }
+  await poll();
+  requestAnimationFrame(frame);
+  setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>

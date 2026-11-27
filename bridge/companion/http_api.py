@@ -1,0 +1,272 @@
+"""HTTP-Server: ``/stats`` fürs Handy, Web-Konfigurator unter ``/`` und eine kleine REST-API.
+
+Nur Standardbibliothek (``http.server``). Keep-Alive (HTTP/1.1), damit das
+Handy bei 300-ms-Polling nicht jedes Mal neu verbinden muss.
+
+Schutz: Der Server lauscht standardmäßig nur auf 127.0.0.1. Schreibende
+Anfragen mit fremdem ``Origin`` (z. B. eine bösartige Webseite im Browser)
+und unbekannte ``Host``-Header (DNS-Rebinding) werden abgewiesen.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import socket
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from .config import PALETTES
+
+log = logging.getLogger("companion.http")
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+MAX_BODY = 256 * 1024
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+
+FAVICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" '
+           b'fill="#000"/><circle cx="10" cy="11" r="5" fill="#D95B26"/><circle cx="22" cy="11" r="5" '
+           b'fill="#A8D5F2"/><circle cx="10" cy="22" r="5" fill="#4A6B82"/><circle cx="22" cy="22" r="5" '
+           b'fill="#D95B26"/><rect x="10" y="17" width="12" height="10" fill="#D95B26" opacity="0"/></svg>')
+
+
+class DemoTask(threading.Thread):
+    """Simuliert einen Task mit Fortschritt (Web-UI: "Demo-Task starten")."""
+
+    def __init__(self, tasks, seconds: float = 24.0):
+        super().__init__(daemon=True, name="demo-task")
+        self.tasks, self.seconds = tasks, seconds
+
+    def run(self) -> None:
+        start = time.time()
+        while True:
+            p = min(100.0, (time.time() - start) / self.seconds * 100.0)
+            if p >= 100:
+                self.tasks.update({"id": "demo", "label": "Demo-Build", "state": "done"})
+                return
+            self.tasks.update({"id": "demo", "label": "Demo-Build", "progress": p,
+                               "detail": f"Schritt {int(p // 10) + 1}/10"})
+            time.sleep(0.4)
+
+
+def make_handler(app):
+    """Erzeugt die Handler-Klasse mit Zugriff auf die Bridge-Komponenten (``app``)."""
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "DeskCompanionBridge"
+
+        # -------------------------------------------------------- Hilfen
+        def log_message(self, fmt, *args):  # Anfragen nicht einzeln loggen (Handy pollt 3x/s)
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8",
+                  extra: dict | None = None) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200) -> None:
+            self._send(code, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+        def _error(self, code: int, msg: str) -> None:
+            self._json({"ok": False, "error": msg}, code)
+
+        def _host_ok(self) -> bool:
+            bind = app.config.section("server").get("host", "127.0.0.1")
+            if bind not in ("127.0.0.1", "localhost", "::1"):
+                return True  # LAN-Modus bewusst aktiviert
+            host = (self.headers.get("Host") or "").strip().lower()
+            if not host:
+                return True
+            name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+            return name in LOCAL_HOSTS
+
+        def _origin_ok(self) -> bool:
+            origin = self.headers.get("Origin")
+            if not origin:
+                return True
+            try:
+                o = urlparse(origin)
+            except ValueError:
+                return False
+            port = app.config.section("server").get("port", 8080)
+            return (o.hostname in ("127.0.0.1", "localhost", "::1")) and (o.port or 80) == port
+
+        def _body(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                raise ValueError("Body zu groß")
+            raw = self.rfile.read(length) if length else b""
+            if not raw:
+                return {}
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype not in ("application/json", "text/json"):
+                raise PermissionError("Content-Type application/json erforderlich")
+            return json.loads(raw.decode("utf-8"))
+
+        # --------------------------------------------------------- GET
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            if not self._host_ok():
+                return self._error(403, "Host nicht erlaubt")
+            url = urlparse(self.path)
+            path = url.path.rstrip("/") or "/"
+            try:
+                if path == "/stats":
+                    return self._stats(parse_qs(url.query))
+                if path in ("/", "/index.html"):
+                    return self._file("index.html", "text/html; charset=utf-8")
+                if path == "/api/state":
+                    return self._json(app.state.api_state())
+                if path == "/api/config":
+                    return self._json({"config": app.config.get(), "rev": app.config.rev,
+                                       "palette": app.config.palette()})
+                if path == "/api/palettes":
+                    return self._json(PALETTES)
+                if path == "/progress":
+                    return self._json({"tasks": app.tasks.view()})
+                if path == "/health":
+                    return self._json({"ok": True})
+                if path == "/favicon.ico" or path == "/favicon.svg":
+                    return self._send(200, FAVICON, "image/svg+xml")
+                return self._error(404, "nicht gefunden")
+            except (BrokenPipeError, ConnectionResetError):
+                return None
+            except Exception as exc:  # noqa: BLE001
+                log.exception("GET %s fehlgeschlagen", path)
+                return self._error(500, str(exc))
+
+        def _stats(self, q: dict) -> None:
+            known = None
+            if q.get("cfg"):
+                try:
+                    known = int(q["cfg"][0])
+                except ValueError:
+                    known = None
+            if q.get("dev"):
+                try:
+                    dev = json.loads(q["dev"][0])
+                    if isinstance(dev, dict):
+                        app.state.handle_device(dev, "poll", "poll:" + str(dev.get("id", "phone"))[:40])
+                except ValueError:
+                    pass
+            frame, _ = app.state.build_frame(known)
+            self._json(frame)
+
+        def _file(self, name: str, ctype: str) -> None:
+            try:
+                with open(os.path.join(WEB_DIR, name), "rb") as fh:
+                    body = fh.read()
+            except OSError:
+                return self._error(404, f"{name} fehlt")
+            self._send(200, body, ctype)
+
+        # -------------------------------------------------------- POST
+        def do_POST(self):
+            if not self._host_ok() or not self._origin_ok():
+                return self._error(403, "Herkunft nicht erlaubt")
+            path = urlparse(self.path).path.rstrip("/")
+            try:
+                body = self._body()
+            except PermissionError as exc:
+                return self._error(415, str(exc))
+            except (ValueError, UnicodeDecodeError) as exc:
+                return self._error(400, f"ungültiges JSON: {exc}")
+            try:
+                return self._route_post(path, body)
+            except ValueError as exc:
+                return self._error(400, str(exc))
+            except (BrokenPipeError, ConnectionResetError):
+                return None
+            except Exception as exc:  # noqa: BLE001
+                log.exception("POST %s fehlgeschlagen", path)
+                return self._error(500, str(exc))
+
+        def _route_post(self, path: str, body) -> None:
+            if path == "/progress":
+                items = body if isinstance(body, list) else [body]
+                res = [app.tasks.update(it) for it in items]
+                if isinstance(body, dict) and body.get("idle") is False:
+                    app.state.idle.set_override(False, float(body.get("idle_seconds", 60)))
+                return self._json({"ok": True, "tasks": res})
+            if path == "/idle":
+                if body.get("mode") in ("auto", "active", "idle"):
+                    app.config.update({"idle": {"mode": body["mode"]}})
+                    app.state.idle.set_override(None, 0)
+                elif "idle" in body:
+                    secs = float(body.get("seconds", 300))
+                    val = body["idle"]
+                    app.state.idle.set_override(None if val is None else bool(val), secs)
+                else:
+                    raise ValueError('erwartet {"idle": true|false, "seconds": 300} oder {"mode": "auto"}')
+                return self._json({"ok": True})
+            if path == "/hook":
+                app.hooks.ingest(body if isinstance(body, dict) else {})
+                return self._json({"ok": True})
+            if path == "/api/config":
+                changed, errors = app.config.update(body)
+                return self._json({"ok": True, "changed": changed, "errors": errors, "rev": app.config.rev,
+                                   "config": app.config.get(), "palette": app.config.palette()})
+            if path == "/api/config/reset":
+                app.config.reset()
+                return self._json({"ok": True, "config": app.config.get()})
+            if path == "/api/device":
+                dev_id = "poll:" + str(body.get("id", "phone"))[:40]
+                return self._json(app.state.handle_device(body, "poll", dev_id))
+            if path == "/api/command":
+                return self._json({"ok": True, "cmd": app.state.command(str(body.get("name", "")))})
+            if path == "/api/test-alert":
+                return self._json({"ok": True, "alert": app.hooks.test_alert()})
+            if path == "/api/dismiss":
+                return self._json({"ok": app.state.dismiss_alert(body.get("seq") if isinstance(body, dict) else None)})
+            if path == "/api/focus":
+                return self._json(app.state.alert_tap(body.get("seq") if isinstance(body, dict) else None))
+            if path == "/api/claude/refresh":
+                app.claude.refresh_now()
+                return self._json({"ok": True})
+            if path == "/api/demo-task":
+                DemoTask(app.tasks, float(body.get("seconds", 24))).start()
+                return self._json({"ok": True})
+            if path == "/api/chime-test":
+                app.state.ring(str(body.get("kind", "alert")) if body.get("kind") in ("alert", "reset") else "alert")
+                return self._json({"ok": True})
+            return self._error(404, "nicht gefunden")
+
+        # ------------------------------------------------------ DELETE
+        def do_DELETE(self):
+            if not self._host_ok() or not self._origin_ok():
+                return self._error(403, "Herkunft nicht erlaubt")
+            path = urlparse(self.path).path.rstrip("/")
+            if path.startswith("/progress/"):
+                return self._json({"ok": app.tasks.remove(path.split("/", 2)[2])})
+            return self._error(404, "nicht gefunden")
+
+        def do_OPTIONS(self):
+            # Keine CORS-Freigaben: fremde Webseiten dürfen die API nicht nutzen.
+            self._send(204, b"", "text/plain")
+
+    return Handler
+
+
+class BridgeHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    # Unter Windows würde SO_REUSEADDR einer zweiten Bridge erlauben, denselben Port zu belegen.
+    allow_reuse_address = sys.platform != "win32"
+    request_queue_size = 32
+
+    def server_bind(self):
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()

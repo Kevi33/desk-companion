@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:installLocation="internalOnly">
+
+    <!-- HTTP zu localhost (adb reverse) und Push-Server auf 127.0.0.1:8090 (adb forward) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Display beim USB-Strom / Wake-Broadcast einschalten -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
+    <!-- Bildschirm-Timeout (15 s) und "Wach bleiben beim Laden" setzen -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="false"
+        android:theme="@style/KioskTheme">
+
+        <!-- Kiosk: die App ist der Launcher (HOME). Dreht mit dem Lagesensor: quer (USB-Port unten)
+             oder hochkant in beide Richtungen; in der Bridge-Konfiguration festlegbar. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|navigation|uiMode|screenLayout|fontScale|locale"
+            android:excludeFromRecents="false"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="fullSensor"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- USB-Strom an/aus (PC fährt hoch/herunter), Wake/Sleep von der Bridge, Boot -->
+        <receiver
+            android:name=".PowerReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="de.deskcompanion.action.WAKE" />
+                <action android:name="de.deskcompanion.action.SLEEP" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

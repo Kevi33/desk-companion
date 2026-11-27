@@ -1,0 +1,207 @@
+package de.deskcompanion;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Ein Datenpaket der Bridge (GET /stats bzw. Push-Zeile), fertig geparst. Unveränderlich nach parse(). */
+final class Frame {
+    long seq;
+    long serverMs;      // t  – Epoch-ms der Bridge
+    long localMs;       // lt – lokale PC-Zeit als "UTC"-Epoch (für die Uhr)
+    long receivedAt;    // SystemClock.elapsedRealtime() beim Empfang
+    boolean idle;
+    String why = "";
+    boolean night;
+
+    float cpu = Float.NaN, ram = Float.NaN, gpu = Float.NaN;
+    float ramUsed = Float.NaN, ramTotal = Float.NaN, vram = Float.NaN, cpuTemp = Float.NaN;
+    int cores;
+    String gpuName = "";
+    double down = -1, up = -1;
+
+    Task[] tasks = new Task[0];
+    int tasksTotal;
+    Claude claude;      // null = Claude-Anzeige aus
+    Act act = new Act();
+    Alert alert;        // null = kein Alert
+
+    int chimeSeq;
+    String chimeKind;
+    int cmdSeq;
+    String cmdName;
+
+    int cfgRev = -1;
+    Config cfg;         // nur bei geänderter Revision
+
+    static final class Task {
+        String id = "", label = "", state = "running", detail = "";
+        float progress = Float.NaN;   // NaN = unbestimmt
+        int eta = -1;
+    }
+
+    static final class Win {
+        int pct;
+        int resetMin = -1;
+        float pace = Float.NaN;
+    }
+
+    static final class Claude {
+        String state = "", msg = "", acct = "pro", status = "allowed", label = "";
+        boolean ok, stale;
+        Win s, w;
+        int fable = -1;
+        int spendPct = -1;
+        String spendReset = "";
+    }
+
+    static final class Act {
+        int a, n, es;
+        boolean working, hooks;
+        String e = "", project = "";
+    }
+
+    static final class Alert {
+        int seq;
+        String kind = "", text = "", project = "";
+        /** Hinweis rechts im Banner (von der Bridge, z. B. "Tippen = öffnen"). */
+        String hint = "";
+        /** Schon angetippt: das Programm am PC wurde nach vorn geholt, der Alert wartet aufs Erledigen. */
+        boolean opened;
+        /** Weitere offene Alerts/Mitteilungen dahinter. */
+        int more;
+    }
+
+    static Frame parse(String json, long receivedAt) throws JSONException {
+        JSONObject o = new JSONObject(json);
+        Frame f = new Frame();
+        f.receivedAt = receivedAt;
+        f.seq = o.optLong("seq");
+        f.serverMs = o.optLong("t");
+        f.localMs = o.optLong("lt", f.serverMs);
+        f.idle = o.optBoolean("idle", false);
+        f.why = o.optString("why", "");
+        f.night = o.optBoolean("night", false);
+
+        JSONObject m = o.optJSONObject("m");
+        if (m != null) {
+            f.cpu = num(m, "cpu");
+            f.ram = num(m, "ram");
+            f.gpu = num(m, "gpu");
+            f.ramUsed = num(m, "ram_used");
+            f.ramTotal = num(m, "ram_total");
+            f.vram = num(m, "vram");
+            f.cpuTemp = num(m, "cpu_temp");
+            f.cores = m.optInt("cores", 0);
+            f.gpuName = str(m, "gpu_name");
+            f.down = m.isNull("down") ? -1 : m.optDouble("down", -1);
+            f.up = m.isNull("up") ? -1 : m.optDouble("up", -1);
+        }
+
+        JSONArray ts = o.optJSONArray("tasks");
+        if (ts != null) {
+            f.tasks = new Task[ts.length()];
+            for (int i = 0; i < ts.length(); i++) {
+                JSONObject t = ts.getJSONObject(i);
+                Task k = new Task();
+                k.id = str(t, "id");
+                k.label = str(t, "label");
+                k.state = t.optString("state", "running");
+                k.detail = str(t, "detail");
+                k.progress = num(t, "progress");
+                k.eta = t.isNull("eta") ? -1 : t.optInt("eta", -1);
+                f.tasks[i] = k;
+            }
+        }
+        f.tasksTotal = o.optInt("tasks_total", f.tasks.length);
+
+        JSONObject c = o.optJSONObject("claude");
+        if (c != null) {
+            Claude k = new Claude();
+            k.state = str(c, "state");
+            k.msg = str(c, "msg");
+            k.ok = c.optBoolean("ok", false);
+            k.stale = c.optBoolean("stale", false);
+            k.acct = c.optString("acct", "pro");
+            k.status = c.optString("status", "allowed");
+            k.label = str(c, "label");
+            k.s = win(c.optJSONObject("s"));
+            k.w = win(c.optJSONObject("w"));
+            k.fable = c.isNull("fable") ? -1 : c.optInt("fable", -1);
+            JSONObject sp = c.optJSONObject("spend");
+            if (sp != null) {
+                k.spendPct = sp.optInt("pct", -1);
+                k.spendReset = str(sp, "reset");
+            }
+            f.claude = k;
+        }
+
+        JSONObject a = o.optJSONObject("act");
+        if (a != null) {
+            f.act.a = a.optInt("a", 0);
+            f.act.n = a.optInt("n", 0);
+            f.act.es = a.optInt("es", 0);
+            f.act.working = a.optBoolean("working", false);
+            f.act.hooks = a.optBoolean("hooks", false);
+            f.act.e = str(a, "e");
+            f.act.project = str(a, "project");
+        }
+
+        JSONObject al = o.optJSONObject("alert");
+        if (al != null) {
+            Alert k = new Alert();
+            k.seq = al.optInt("seq");
+            k.kind = str(al, "kind");
+            k.text = str(al, "text");
+            k.project = str(al, "project");
+            k.hint = str(al, "hint");
+            k.opened = al.optBoolean("opened", false);
+            k.more = Math.max(0, al.optInt("more", 0));
+            f.alert = k;
+        }
+
+        JSONObject ch = o.optJSONObject("chime");
+        if (ch != null) {
+            f.chimeSeq = ch.optInt("seq");
+            f.chimeKind = str(ch, "kind");
+        }
+        JSONObject cmd = o.optJSONObject("cmd");
+        if (cmd != null) {
+            f.cmdSeq = cmd.optInt("seq");
+            f.cmdName = str(cmd, "name");
+        }
+        f.cfgRev = o.optInt("cfg_rev", -1);
+        JSONObject cfg = o.optJSONObject("cfg");
+        if (cfg != null) f.cfg = Config.parse(cfg);
+        return f;
+    }
+
+    boolean hasRunningTask() {
+        for (Task t : tasks) if ("running".equals(t.state)) return true;
+        return false;
+    }
+
+    /** Wichtigster Task: der zuerst gelistete (laufende stehen vorn). */
+    Task primaryTask() {
+        return tasks.length > 0 ? tasks[0] : null;
+    }
+
+    private static Win win(JSONObject o) {
+        if (o == null) return null;
+        Win w = new Win();
+        w.pct = o.optInt("pct", 0);
+        w.resetMin = o.isNull("reset_min") ? -1 : o.optInt("reset_min", -1);
+        w.pace = num(o, "pace");
+        return w;
+    }
+
+    private static float num(JSONObject o, String k) {
+        if (!o.has(k) || o.isNull(k)) return Float.NaN;
+        return (float) o.optDouble(k, Double.NaN);
+    }
+
+    private static String str(JSONObject o, String k) {
+        if (!o.has(k) || o.isNull(k)) return "";
+        return o.optString(k, "");
+    }
+}

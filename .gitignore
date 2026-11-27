@@ -1,0 +1,25 @@
+# Android / Gradle
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+android-app/.kotlin/
+*.iml
+
+# Bridge (lokale Laufzeitdateien)
+bridge/.venv/
+bridge/config.json
+bridge/config.json.tmp
+bridge/bridge.log*
+bridge/bridge.pid
+__pycache__/
+*.pyc
+
+# Sonstiges
+.DS_Store
+Thumbs.db
+
+# Lokal / privat
+.claude/
+bridge/handy_einrichtung.json

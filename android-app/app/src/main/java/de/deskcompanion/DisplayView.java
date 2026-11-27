@@ -1,0 +1,522 @@
+package de.deskcompanion;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.animation.AccelerateDecelerateInterpolator;
+
+/**
+ * Die einzige View der App: zeichnet per Hardware-Canvas mit bis zu 60 FPS.
+ *
+ * <ul>
+ * <li>Aktiv-Modus ({@link ActiveScene}) und Idle: Slime-Matrix ({@link MatrixScene}),
+ * Punktkugel oder Formen ({@link ShowScene}) – fest oder im Wechsel.</li>
+ * <li>Morph in ~1 s: die Punkte der Ringe/Balken fliegen ins Raster (und zurück).</li>
+ * <li>Warten auf den PC: gedimmte Matrix + Hinweis. Standby: Ausblenden nach Schwarz,
+ * danach ruht die Render-Schleife (spart Strom, Display geht nach 15 s aus).</li>
+ * <li>Touch: Kugel/Formen mit dem Finger in jede Richtung drehen (mit Schwung).</li>
+ * <li>Touch: Tippen = beim Alert das wartende Programm am PC öffnen, sonst Ansicht 20 s
+ * umschalten; lange drücken = Alert verwerfen bzw. konfigurierbare Aktion;
+ * 3 s links oben = Android-Einstellungen (Notausgang).</li>
+ * </ul>
+ * Alles wird in Design-Einheiten 854 × 480 (quer) bzw. 480 × 854 (hochkant) gezeichnet
+ * und auf die echte Größe skaliert; die Activity dreht mit dem Lagesensor.
+ */
+final class DisplayView extends View {
+    interface Host {
+        void onTap();
+
+        void onLongPress();
+
+        void onEscape();
+    }
+
+    private final Host host;
+    final MatrixScene matrix = new MatrixScene();
+    final ActiveScene active = new ActiveScene();
+    final ShowScene show = new ShowScene();
+    // Idle-Animation, die gerade läuft: 0 = Matrix, sonst ShowScene.KUGEL / FORMEN
+    private int idleScene;
+    private int cycleIdx;
+    private float cycleAcc;
+    private final Paint overlay = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint caption = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+
+    // Morph (0 = Aktiv, 1 = Matrix)
+    private float morph = 1f;
+    private boolean targetIdle = true, morphing;
+    private final ValueAnimator morphAnim = ValueAnimator.ofFloat(0f, 1f);
+    private float morphFrom, morphTo;
+    private float[] ax = new float[0], ay = new float[0], ar = new float[0];
+    private int[] acol = new int[0];
+
+    // Präsenz
+    private final Smooth standby = new Smooth(1400);   // 0 sichtbar, 1 schwarz
+    private final Smooth dim = new Smooth(900);        // Matrix-Abdunklung beim Warten
+    private boolean sleeping, waiting;
+    private String waitText = "Warte auf PC …";
+
+    // Schleife
+    private boolean running, loopIdle;
+    private long lastNanos;
+    private int fpsTarget = 60;
+    private int frames;
+    private long fpsStart;
+    volatile float fps;
+
+    // Skalierung Design -> Pixel
+    private float scale = 1f, offX, offY;
+    private float dw = 854f, dh = 480f;
+
+    // Daten
+    private Frame frame;
+    private Config cfg = new Config();
+    private long peekUntil;
+    private boolean peekIdle;
+    private int dismissedSeq = -1, openedSeq = -1;
+    private float identifyT = 99f;
+
+    // Touch
+    private float downX, downY, rippleX, rippleY, rippleT = 9f, rippleMax = 40f;
+    private float lastX, lastY;
+    private boolean rotating;   // Finger dreht die 3D-Form
+    private long downAt;
+    private boolean longFired, inCorner;
+    private final Runnable longPress = new Runnable() {
+        @Override
+        public void run() {
+            if (inCorner) return;
+            longFired = true;
+            ripple(downX, downY, 90f);
+            host.onLongPress();
+        }
+    };
+    private final Runnable escape = new Runnable() {
+        @Override
+        public void run() {
+            longFired = true;
+            host.onEscape();
+        }
+    };
+
+    DisplayView(Context ctx, Host host) {
+        super(ctx);
+        this.host = host;
+        setKeepScreenOn(false);
+        setFocusable(true);
+        caption.setTextAlign(Paint.Align.CENTER);
+        caption.setTextSize(17f);
+        overlay.setStyle(Paint.Style.FILL);
+        morphAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+        morphAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                morph = morphFrom + (morphTo - morphFrom) * a.getAnimatedFraction();
+            }
+        });
+        morphAnim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                morph = morphTo;
+                morphing = false;
+            }
+        });
+        standby.snap(0f);
+        dim.snap(1f);
+    }
+
+    // ------------------------------------------------------------- Eingänge
+    void setConfig(Config c) {
+        cfg = c;
+        matrix.configure(c);
+        show.configure(c);
+        active.setConfig(c);
+        fpsTarget = c.fps;
+        if (ax.length != matrix.count()) allocAnchors();
+        wake();
+    }
+
+    void onFrame(Frame f) {
+        if (f.alert != null && f.alert.seq == dismissedSeq) f.alert = null; // lokal schon verworfen
+        if (f.alert != null && f.alert.seq == openedSeq) f.alert.opened = true; // lokal schon angetippt
+        frame = f;
+        active.onFrame(f);
+        wake();
+    }
+
+    void setPresence(boolean waiting, boolean sleeping, String waitText) {
+        boolean changed = waiting != this.waiting || sleeping != this.sleeping
+                || (waitText != null && !waitText.equals(this.waitText));
+        if (!changed) return;
+        this.waiting = waiting;
+        if (waitText != null) this.waitText = waitText;
+        active.setWaiting(waiting ? this.waitText : null);
+        dim.set(waiting ? 0.55f : 1f);
+        if (sleeping != this.sleeping) {
+            this.sleeping = sleeping;
+            standby.set(sleeping ? 1f : 0f);
+        }
+        wake();
+    }
+
+    boolean showingIdle() {
+        return morph > 0.5f;
+    }
+
+    /** Lange drücken bei Alert: sofort lokal ausblenden. @return Alert-Nummer oder -1. */
+    int dismissAlert() {
+        if (frame == null || frame.alert == null) return -1;
+        int seq = frame.alert.seq;
+        dismissedSeq = seq;
+        frame.alert = null;
+        active.onFrame(frame);
+        return seq;
+    }
+
+    /** Tippen bei Alert: sofort als "geöffnet" zeigen (ruhiges Banner). @return Alert-Nummer oder -1. */
+    int openAlert() {
+        if (frame == null || frame.alert == null) return -1;
+        openedSeq = frame.alert.seq;
+        frame.alert.opened = true;
+        active.onFrame(frame);
+        return openedSeq;
+    }
+
+    void peek() {
+        boolean nowIdle = targetIdle;
+        peekIdle = !nowIdle;
+        peekUntil = SystemClock.elapsedRealtime() + 20000;
+        wake();
+    }
+
+    void identify() {
+        identifyT = 0f;
+        wake();
+    }
+
+    private boolean effectiveIdle() {
+        if (waiting || frame == null) return true;
+        if (frame.alert != null) return false;
+        if (SystemClock.elapsedRealtime() < peekUntil) return peekIdle;
+        return frame.idle;
+    }
+
+    private void allocAnchors() {
+        int n = Math.max(matrix.count(), ShowScene.N);
+        ax = new float[n];
+        ay = new float[n];
+        ar = new float[n];
+        acol = new int[n];
+    }
+
+    private void startMorph(boolean toIdle) {
+        targetIdle = toIdle;
+        if (ax.length < Math.max(matrix.count(), ShowScene.N)) allocAnchors();
+        if (show.leaving()) {
+            show.cancelLeave();
+            idleScene = 0;
+        }
+        if (toIdle && morph <= 0.001f) setScene(wantedScene());
+        if (idleScene == 0) {
+            active.anchors(ax, ay, ar, acol, matrix.order, matrix.count());
+        } else {
+            show.step(0f);
+            show.sortByX();
+            active.anchors(ax, ay, ar, acol, show.xOrder, ShowScene.N);
+        }
+        morphFrom = morph;
+        morphTo = toIdle ? 1f : 0f;
+        morphAnim.cancel();
+        morphing = true;
+        morphAnim.setDuration(Math.max(120L, (long) (cfg.morphMs * Math.abs(morphTo - morphFrom))));
+        morphAnim.start();
+    }
+
+    // --------------------------------------------------------------- Schleife
+    void resume() {
+        running = true;
+        lastNanos = 0;
+        wake();
+    }
+
+    void pause() {
+        running = false;
+    }
+
+    private void wake() {
+        if (running && loopIdle) {
+            loopIdle = false;
+            lastNanos = 0;
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        boolean portrait = h > w;   // Handy steht auf der Schmalseite
+        dw = portrait ? 480f : 854f;
+        dh = portrait ? 854f : 480f;
+        active.setSize(dw, dh);
+        scale = Math.min(w / dw, h / dh);
+        offX = (w - dw * scale) / 2f;
+        offY = (h - dh * scale) / 2f;
+        matrix.setSize(dw, dh);
+        show.setSize(dw, dh);
+        if (ax.length < Math.max(matrix.count(), ShowScene.N)) allocAnchors();
+        if (morphing && idleScene == 0) active.anchors(ax, ay, ar, acol, matrix.order, matrix.count());
+        else if (morphing) {
+            show.step(0f);
+            show.sortByX();
+            active.anchors(ax, ay, ar, acol, show.xOrder, ShowScene.N);
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        long now = System.nanoTime();
+        float dt = lastNanos == 0 ? 1f / 60f : Math.min(0.05f, (now - lastNanos) / 1e9f);
+        lastNanos = now;
+        c.drawColor(Colors.BLACK);
+        c.save();
+        c.translate(offX, offY);
+        c.scale(scale, scale);
+
+        boolean wantIdle = effectiveIdle();
+        if (wantIdle != targetIdle) startMorph(wantIdle);
+        float m = morph;
+        boolean settled = !morphing;
+        boolean idleSettled = settled && m >= 0.999f;
+        updateIdleScene(dt, idleSettled, settled && m <= 0.001f);
+        boolean matrixShown = idleScene == 0 || show.leaving();
+        matrix.step(dt, idleSettled && idleScene == 0);
+        if (idleScene != 0) show.step(dt);
+        float d = dim.get();
+        if (idleSettled) {
+            if (matrixShown && !show.leaving()) matrix.draw(c, 1f, d);
+            else show.draw(c, d);
+        } else if (settled && m <= 0.001f) {
+            active.draw(c, 1f, dt);
+        } else {
+            float aa = targetIdle ? 1f - smooth(0f, 0.45f, m) : smooth(0.55f, 1f, 1f - m);
+            if (aa > 0.01f) active.draw(c, aa, dt);
+            if (idleScene == 0) matrix.drawMorph(c, m, ax, ay, ar, acol);
+            else show.drawMorph(c, m, ax, ay, ar, acol);
+        }
+
+        if (waiting && !sleeping) drawWaiting(c);
+        drawRipple(c, dt);
+        if (identifyT < 3f) drawIdentify(c, dt);
+        float sb = standby.get();
+        if (sb > 0.002f) {
+            overlay.setColor(Colors.alpha(Colors.BLACK, sb));
+            c.drawRect(0, 0, dw, dh, overlay);
+            if (sb < 0.98f && sleeping) {
+                caption.setColor(Colors.alpha(Colors.DIM, (1f - sb) * 0.9f));
+                c.drawText("Standby", dw / 2f, dh / 2f + 6f, caption);
+            }
+        }
+        c.restore();
+
+        // FPS messen
+        frames++;
+        long ms = SystemClock.elapsedRealtime();
+        if (fpsStart == 0) fpsStart = ms;
+        if (ms - fpsStart >= 2000) {
+            fps = frames * 1000f / (ms - fpsStart);
+            frames = 0;
+            fpsStart = ms;
+        }
+        // nächster Frame
+        if (!running) return;
+        if (sleeping && sb >= 0.995f && !morphing) {
+            loopIdle = true; // komplett schwarz: Schleife ruht bis zum nächsten wake()
+            return;
+        }
+        if (fpsTarget >= 58) {
+            invalidate();
+        } else {
+            long spent = (System.nanoTime() - now) / 1000000L;
+            postInvalidateDelayed(Math.max(1L, 1000L / fpsTarget - spent));
+        }
+    }
+
+    // ------------------------------------------------------- Idle-Animationen
+    private int wantedScene() {
+        String a = cfg.idleAnim;
+        if ("kugel".equals(a)) return ShowScene.KUGEL;
+        if ("formen".equals(a)) return ShowScene.FORMEN;
+        if ("wechsel".equals(a)) return cycleIdx;
+        return 0;
+    }
+
+    /** Ohne Übergang (unsichtbar, z. B. in der Aktiv-Ansicht). */
+    private void setScene(int s) {
+        idleScene = s;
+        if (s != 0) {
+            show.setMode(s);
+            show.snap();
+        }
+    }
+
+    /** "wechsel" weiterschalten und Wechsel sichtbar überblenden: Punkte fliegen um. */
+    private void updateIdleScene(float dt, boolean idleSettled, boolean activeSettled) {
+        if (show.leaveDone()) {
+            show.cancelLeave();
+            idleScene = 0;
+        }
+        if ("wechsel".equals(cfg.idleAnim) && idleSettled && !show.leaving()) {
+            cycleAcc += dt;
+            if (cycleAcc >= cfg.cycleMin * 60f) {
+                cycleAcc = 0f;
+                cycleIdx = (cycleIdx + 1) % 3;
+            }
+        }
+        int want = wantedScene();
+        if (want == idleScene || show.leaving()) return;
+        if (activeSettled) {
+            setScene(want);
+        } else if (idleSettled) {
+            if (idleScene == 0) {
+                show.setMode(want);
+                show.enterFrom(matrix.x, matrix.y, matrix.radius(), matrix.scales(), matrix.cur, matrix.count());
+                idleScene = want;
+            } else if (want == 0) {
+                show.leaveTo(matrix.x, matrix.y, matrix.radius(), matrix.scales(), matrix.cur, matrix.count());
+            } else {
+                show.switchTo(want);
+                idleScene = want;
+            }
+        }
+    }
+
+    private static float smooth(float e0, float e1, float x) {
+        float t = (x - e0) / (e1 - e0);
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        return t * t * (3 - 2 * t);
+    }
+
+    private void drawWaiting(Canvas c) {
+        float pulse = 0.5f + 0.5f * (float) Math.sin(SystemClock.elapsedRealtime() / 400.0);
+        caption.setTextSize(17f);
+        float tw = caption.measureText(waitText);
+        float cx = dw / 2f, cy = dh - 40f;
+        rect.set(cx - tw / 2f - 34f, cy - 22f, cx + tw / 2f + 18f, cy + 16f);
+        overlay.setColor(0xD8000000);
+        c.drawRoundRect(rect, 19f, 19f, overlay);
+        overlay.setColor(Colors.alpha(cfg.accent, 0.4f + 0.6f * pulse));
+        c.drawCircle(cx - tw / 2f - 16f, cy - 3f, 5f, overlay);
+        caption.setColor(Colors.TEXT);
+        c.drawText(waitText, cx + 8f, cy + 3f, caption);
+    }
+
+    private void drawIdentify(Canvas c, float dt) {
+        identifyT += dt;
+        float a = identifyT < 2.4f ? 1f : Math.max(0f, 1f - (identifyT - 2.4f) / 0.6f);
+        overlay.setColor(Colors.alpha(cfg.accent, a * (0.6f + 0.4f * (float) Math.abs(Math.sin(identifyT * 6)))));
+        rect.set(8f, 8f, dw - 8f, dh - 8f);
+        overlay.setStyle(Paint.Style.STROKE);
+        overlay.setStrokeWidth(10f);
+        c.drawRoundRect(rect, 18f, 18f, overlay);
+        overlay.setStyle(Paint.Style.FILL);
+        caption.setTextSize(30f);
+        float tw = caption.measureText("Desk Companion");
+        rect.set(dw / 2f - tw / 2f - 28f, dh / 2f - 42f, dw / 2f + tw / 2f + 28f, dh / 2f + 22f);
+        overlay.setColor(Colors.alpha(0xEE000000, a));
+        c.drawRoundRect(rect, 18f, 18f, overlay);
+        caption.setColor(Colors.alpha(Colors.TEXT, a));
+        c.drawText("Desk Companion", dw / 2f, dh / 2f, caption);
+        caption.setTextSize(17f);
+    }
+
+    private void ripple(float x, float y, float max) {
+        rippleX = x;
+        rippleY = y;
+        rippleT = 0f;
+        rippleMax = max;
+        wake();
+    }
+
+    private void drawRipple(Canvas c, float dt) {
+        if (rippleT > 0.45f) return;
+        rippleT += dt;
+        float u = Math.min(1f, rippleT / 0.45f);
+        overlay.setStyle(Paint.Style.STROKE);
+        overlay.setStrokeWidth(3f);
+        overlay.setColor(Colors.alpha(cfg.accent, 1f - u));
+        c.drawCircle(rippleX, rippleY, 10f + rippleMax * u, overlay);
+        overlay.setStyle(Paint.Style.FILL);
+    }
+
+    // ------------------------------------------------------------------ Touch
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        float x = (e.getX() - offX) / scale, y = (e.getY() - offY) / scale;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = x;
+                downY = y;
+                lastX = x;
+                lastY = y;
+                rotating = false;
+                downAt = SystemClock.uptimeMillis();
+                longFired = false;
+                inCorner = x < 110f && y < 110f;
+                postDelayed(longPress, 750);
+                if (inCorner) postDelayed(escape, 3000);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!rotating && canRotate() && Math.hypot(x - downX, y - downY) > 14f) {
+                    rotating = true;
+                    cancelPress();
+                }
+                if (rotating) {
+                    show.drag(x - lastX, y - lastY, e.getEventTime());
+                    lastX = x;
+                    lastY = y;
+                    wake();
+                    return true;
+                }
+                if (Math.hypot(x - downX, y - downY) > 40f) cancelPress();
+                return true;
+            case MotionEvent.ACTION_UP:
+                cancelPress();
+                if (rotating) {
+                    rotating = false;
+                    show.release();
+                    return true;
+                }
+                if (!longFired && SystemClock.uptimeMillis() - downAt < 600 && Math.hypot(x - downX, y - downY) < 40f) {
+                    ripple(x, y, 40f);
+                    host.onTap();
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                cancelPress();
+                if (rotating) {
+                    rotating = false;
+                    show.release();
+                }
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    /** Kugel/Formen stehen im Idle: mit dem Finger drehen statt tippen. */
+    private boolean canRotate() {
+        return idleScene != 0 && !morphing && morph >= 0.999f && !show.leaving();
+    }
+
+    private void cancelPress() {
+        removeCallbacks(longPress);
+        removeCallbacks(escape);
+    }
+}

@@ -1,0 +1,7 @@
+// Top-Level-Build: nur das Android-Gradle-Plugin, keine weiteren Bibliotheken.
+plugins {
+    id 'com.android.application' version '8.12.0' apply false
+}
+
+// Build-Fortschritt als Balken am Desk-Companion-Display (still, wenn die Bridge nicht läuft)
+apply from: '../bridge/gradle/desk-progress.gradle'

@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Desk Companion Bridge – liefert dem Xperia-U-Display alle Daten über USB.
+
+Start:
+    python server.py                 # http://localhost:8080/  (Web-Konfigurator)
+    python server.py --port 8081     # anderer Port
+    python server.py --no-adb        # ohne adb-Verwaltung (z. B. WLAN-Test)
+
+Endpunkte (Auszug):
+    GET  /stats          Frame fürs Handy (JSON)
+    GET  /               Web-Dashboard / Konfigurator
+    POST /progress       Task-Fortschritt melden, z. B. {"id":"build","progress":42}
+    POST /idle           {"idle": false, "seconds": 300} – Display aktiv halten
+    POST /hook           Claude-Code-Hook-Ereignisse (claude_hook.py)
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import logging.handlers
+import os
+import signal
+import sys
+import threading
+import time
+from types import SimpleNamespace
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from companion import __version__  # noqa: E402
+from companion.config import ConfigStore  # noqa: E402
+
+log = logging.getLogger("bridge")
+
+
+def setup_logging(verbose: bool) -> None:
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%H:%M:%S")
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    if sys.stderr is not None:  # pythonw.exe hat keine Konsole
+        console = logging.StreamHandler()
+        console.setFormatter(fmt)
+        root.addHandler(console)
+    try:
+        fileh = logging.handlers.RotatingFileHandler(os.path.join(HERE, "bridge.log"), maxBytes=1_000_000,
+                                                     backupCount=2, encoding="utf-8")
+        fileh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
+        root.addHandler(fileh)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Desk Companion Bridge")
+    ap.add_argument("--config", default=os.path.join(HERE, "config.json"), help="Pfad zur config.json")
+    ap.add_argument("--host", help="Bind-Adresse (Standard aus config.json: 127.0.0.1)")
+    ap.add_argument("--port", type=int, help="Port (Standard aus config.json: 8080)")
+    ap.add_argument("--no-adb", action="store_true", help="adb-Verwaltung abschalten")
+    ap.add_argument("-v", "--verbose", action="store_true", help="Debug-Logausgabe")
+    args = ap.parse_args()
+    setup_logging(args.verbose)
+
+    try:
+        from companion.metrics import MetricsSampler
+    except ImportError as exc:  # pragma: no cover
+        log.error("Import fehlgeschlagen: %s", exc)
+        return 2
+
+    config = ConfigStore(args.config)
+    overrides = {}
+    if args.host:
+        overrides["host"] = args.host
+    if args.port:
+        overrides["port"] = args.port
+    if overrides:
+        config.update({"server": overrides})
+    if args.no_adb:
+        config.update({"adb": {"enabled": False}})
+
+    from companion.adb_link import AdbLink
+    from companion.claude_usage import ClaudeUsage
+    from companion.hooks import HookTracker
+    from companion.http_api import BridgeHTTPServer, make_handler
+    from companion.notifications import AppAlerts, ToastWatcher
+    from companion.watchers import ResolveWatcher
+    from companion.state import BridgeState
+    from companion.tasks import TaskBoard
+
+    try:
+        metrics = MetricsSampler()
+    except RuntimeError as exc:
+        log.error("%s", exc)
+        return 2
+
+    app = SimpleNamespace(config=config, metrics=metrics, tasks=TaskBoard())
+    app.hooks = HookTracker(config)
+    app.claude = ClaudeUsage(config, app.hooks)
+    app.apps = AppAlerts(config, app.hooks)
+    app.state = BridgeState(config, metrics, app.claude, app.hooks, app.tasks, app.apps)
+    # Querverbindungen: Alerts/Resets läuten am Handy, Hook-Ereignisse planen Claude-Abfragen
+    app.hooks.on_alert = lambda alert: app.state.ring("alert")
+    app.apps.on_alert = lambda alert: app.state.ring("alert")
+
+    def task_finished(task: dict) -> None:   # Build/Render fertig -> Glocke am Handy
+        if config.section("alerts").get("task_chime", True):
+            app.state.ring("reset" if task.get("state") == "done" else "alert")
+    app.tasks.on_finish = task_finished
+    app.hooks.on_event = app.claude.on_hook_event
+    app.claude.on_reset = lambda: app.state.ring("reset")
+    app.adb = AdbLink(config, app.state)
+    app.state.adb = app.adb
+
+    host = config.section("server").get("host", "127.0.0.1")
+    port = int(config.section("server").get("port", 8080))
+    try:
+        httpd = BridgeHTTPServer((host, port), make_handler(app))
+    except OSError as exc:
+        log.error("Port %s:%d ist belegt oder nicht nutzbar (%s). Läuft die Bridge schon?", host, port, exc)
+        return 3
+
+    pid_file = os.path.join(HERE, "bridge.pid")
+    try:
+        with open(pid_file, "w", encoding="ascii") as fh:
+            fh.write(str(os.getpid()))
+    except OSError:
+        pid_file = ""
+
+    metrics.start()
+    app.claude.start()
+    app.adb.start()
+    toasts = ToastWatcher(config, app.apps)
+    toasts.start()
+    resolve_watch = ResolveWatcher(app.tasks)
+    resolve_watch.start()
+
+    stop = threading.Event()
+
+    def housekeeping() -> None:
+        while not stop.wait(2.0):
+            config.reload_if_changed()
+
+    threading.Thread(target=housekeeping, name="housekeeping", daemon=True).start()
+
+    def shutdown(*_a) -> None:
+        if not stop.is_set():
+            stop.set()
+            threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGINT, shutdown)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, shutdown)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, shutdown)
+
+    log.info("Desk Companion Bridge %s läuft: http://%s:%d/  (Strg+C beendet)",
+             __version__, "localhost" if host in ("127.0.0.1", "0.0.0.0") else host, port)
+    log.info("GPU-Quelle: %s · Konfiguration: %s", metrics.gpu.kind, config.path)
+    try:
+        httpd.serve_forever(poll_interval=0.5)
+    finally:
+        stop.set()
+        toasts.stop()
+        resolve_watch.stop()
+        app.adb.stop()
+        app.claude.stop()
+        metrics.stop()
+        httpd.server_close()
+        if pid_file:
+            try:
+                os.remove(pid_file)
+            except OSError:
+                pass
+        time.sleep(0.2)
+        log.info("Bridge beendet")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

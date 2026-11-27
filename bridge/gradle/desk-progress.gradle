@@ -1,0 +1,101 @@
+// Desk Companion: meldet Gradle-Builds als Balken ans Display – APK/AAB bauen, installieren,
+// testen, egal ob aus VS Code, Terminal, Android Studio oder "expo run:android".
+// Prozent = erledigte / alle Gradle-Schritte, dazu der aktuelle Schritt; am Ende fertig/Fehler
+// (mit Glocke). Läuft die Bridge nicht, passiert nichts. Fehler in diesem Skript brechen nie
+// einen Build ab. Abschalten für einen Build: -PdeskProgress=false
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+
+abstract class DeskProgressService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
+    volatile String url = "http://127.0.0.1:8080/progress"
+    volatile String id = "gradle"
+    volatile String label = "Gradle"
+    volatile int total = 0
+    volatile int done = 0
+    volatile boolean failed = false
+    volatile boolean offline = false
+    private long lastPost = 0
+    private int lastPct = -1
+
+    synchronized void post(Map data) {
+        if (offline) return
+        try {
+            def c = (HttpURLConnection) new URL(url).openConnection()
+            c.connectTimeout = 300
+            c.readTimeout = 600
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.withStream { it.write(groovy.json.JsonOutput.toJson(data).getBytes("UTF-8")) }
+            c.inputStream.close()
+        } catch (Throwable ignored) {
+            offline = true          // Bridge läuft nicht: für diesen Build still bleiben
+        }
+    }
+
+    void start(int tasks) {
+        total = Math.max(1, tasks)
+        post([id: id, label: label, progress: 0, state: "running", detail: "${total} Schritte"])
+    }
+
+    @Override
+    void onFinish(FinishEvent event) {
+        try {
+            if (total <= 0 || !(event instanceof TaskFinishEvent)) return
+            done++
+            if (event.result instanceof TaskFailureResult) failed = true
+            int pct = Math.min(99, (int) (done * 100 / total))
+            long now = System.currentTimeMillis()
+            if (pct != lastPct && (now - lastPost > 350 || pct - lastPct >= 5)) {
+                lastPct = pct
+                lastPost = now
+                post([id: id, label: label, progress: pct, state: "running",
+                      detail: event.descriptor.taskPath.tokenize(':').last()])
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    void close() {
+        if (total > 0) {
+            post([id: id, label: label, progress: failed ? Math.max(0, lastPct) : 100, state: failed ? "error" : "done",
+                  detail: failed ? "Build fehlgeschlagen" : "fertig · ${done} Schritte", linger: 90])
+        }
+    }
+}
+
+try {
+    def root = project.rootProject
+    def names = gradle.startParameter.taskNames.collect { it.tokenize(':').last() }
+    def lower = names.collect { it.toLowerCase() }
+    boolean relevant = lower.any { it =~ /assemble|bundle|install|build|lint|test|release|debug/ }
+    if (findProperty("deskProgress") != "false" && relevant && !root.extensions.extraProperties.has("deskProgressOn")) {
+        root.extensions.extraProperties.set("deskProgressOn", true)
+        def service = gradle.sharedServices.registerIfAbsent("deskProgress", DeskProgressService) {}
+        project.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
+        def kind = lower.any { it.startsWith("bundle") } ? "AAB bauen" :
+                (lower.any { it.startsWith("assemble") } ? "APK bauen" :
+                        (lower.any { it.startsWith("install") } ? "App installieren" :
+                                (lower.any { it.contains("lint") } ? "Lint" : (lower.any { it.contains("test") } ? "Tests" : "Build"))))
+        def proj = (root.name ?: "Gradle")
+        if (proj.toLowerCase() in ["android", "app"]) proj = root.projectDir.parentFile?.name ?: proj   // Expo/React Native
+        gradle.taskGraph.whenReady { graph ->
+            try {
+                def s = service.get()
+                s.url = findProperty("deskProgressUrl") ?: s.url
+                s.id = ("gradle-" + proj).replaceAll(/[^A-Za-z0-9_.-]/, "")
+                s.label = "${proj} · ${kind}"
+                s.start(graph.allTasks.size())
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+} catch (Throwable ignored) {
+    // nie einen Build wegen der Anzeige abbrechen
+}
