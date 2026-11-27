@@ -1,0 +1,21 @@
+# Hinweise für Claude-Sitzungen
+
+## Arbeitsweise
+- **Immer in `main` mergen:** Nach jedem Commit auf einem Arbeits-Branch (z. B. `claude/...` im Worktree)
+  den Branch ohne Nachfrage in `main` übernehmen. Ist `main` im Haupt-Checkout `F:\Deesk companion`
+  ausgecheckt: `git -C "F:/Deesk companion" merge --ff-only --autostash <branch>` (per Bash), damit dort
+  offene, nicht committete Änderungen erhalten bleiben. Geht kein Fast-Forward, normal mergen und
+  Konflikte sauber lösen.
+- Antworten, Commit-Nachrichten und Kommentare auf Deutsch mit korrekten Umlauten.
+
+## Projekt
+- `android-app/`: Kiosk-App für das Sony Xperia U (Android 4.0.4, API 15, kein Root). Bauen:
+  `cd android-app && ./gradlew.bat assembleDebug lintDebug`. Bei Änderungen `versionCode`/`versionName`
+  in `app/build.gradle` hochzählen und die APK als `dist/desk-companion-<version>-debug.apk` ablegen
+  (alte APK aus `dist/` entfernen; `handy_einrichten.py` nimmt die neueste).
+- `bridge/`: Python-Bridge am PC, spricht über adb mit dem Handy. adb liegt unter
+  `C:\Users\meist\AppData\Local\Android\Sdk\platform-tools\adb.exe` (in Git-Bash `MSYS_NO_PATHCONV=1`
+  setzen, sonst werden Pfade wie `/sdcard` umgebogen). Das Handy kennt `input keyevent`, aber kein `input tap`.
+- `enclosure/`: Gehäuse in OpenSCAD (`quelle/xperia_u_case.scad`, OpenSCAD 2021.01). STLs über
+  `quelle/export_stl.sh` bzw. `.bat` neu erzeugen; OpenSCAD mit `-D part="..."` per Bash aufrufen,
+  PowerShell verschluckt die Anführungszeichen.
