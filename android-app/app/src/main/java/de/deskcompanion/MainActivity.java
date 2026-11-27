@@ -16,6 +16,8 @@ import android.view.WindowManager;
 public final class MainActivity extends Activity {
     private Controller ctl;
     private DisplayView view;
+    /** Statusleiste vorübergehend sichtbar (nach dem Herunterwischen), bis die App den Fokus zurückbekommt. */
+    private boolean barShown, barLostFocus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,7 +61,54 @@ public final class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && barShown) barLostFocus = true;
+        if (hasFocus && barShown && barLostFocus) restoreFullscreen();
         if (hasFocus) hideSystemUi();
+    }
+
+    /**
+     * Wischen vom oberen Rand: Vollbild kurz aufheben, damit die Statusleiste da ist, und sie aufklappen.
+     * Sobald das Benachrichtigungsfeld wieder zu ist (Fokus zurück), geht es zurück ins Vollbild.
+     */
+    void pullDownStatusBar() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        barShown = true;
+        barLostFocus = false;
+        view.removeCallbacks(restoreBar);
+        view.postDelayed(expandBar, 200);
+        view.postDelayed(restoreBar, 20000);   // falls das Aufklappen nicht klappt: nicht ewig sichtbar lassen
+    }
+
+    private final Runnable expandBar = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                Object sb = getSystemService("statusbar");
+                java.lang.reflect.Method m;
+                try {
+                    m = sb.getClass().getMethod("expand");                      // bis Android 4.1
+                } catch (NoSuchMethodException e) {
+                    m = sb.getClass().getMethod("expandNotificationsPanel");    // ab Android 4.2
+                }
+                m.invoke(sb);
+            } catch (Exception e) {
+                android.util.Log.w("DeskCompanion", "Statusleiste: " + e);
+            }
+        }
+    };
+
+    private final Runnable restoreBar = new Runnable() {
+        @Override
+        public void run() {
+            if (barShown && hasWindowFocus()) restoreFullscreen();
+        }
+    };
+
+    private void restoreFullscreen() {
+        barShown = false;
+        barLostFocus = false;
+        view.removeCallbacks(restoreBar);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
     }
 
     /** Kiosk: Zurück-Taste ignorieren (die Sensortasten liegen ohnehin unter der Blende). */

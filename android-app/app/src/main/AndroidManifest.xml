@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Display beim USB-Strom / Wake-Broadcast einschalten -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
     <!-- Bildschirm-Timeout (15 s) und "Wach bleiben beim Laden" setzen -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />

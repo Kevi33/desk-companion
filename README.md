@@ -307,7 +307,7 @@ und `SessionEnd` in `~/.claude/settings.json` ein (zeigt vorher ein Diff, legt `
 Entfernen: `python bridge\install_hooks.py --uninstall`.
 
 Dann zeigt das Display: **„Frage an dich“**, **„Erlaubnis nötig!“**, **„MCP-Anfrage!“** (optional „Wartet auf dich!“)
-als pulsierendes Banner, die LED blinkt, die Glocke läutet (C#5). Das Maskottchen (drei Slime-Punkte oben links) hüpft
+als pulsierendes Banner, die LED blinkt, ein einzelner weicher Hinweiston erklingt (Marimba, Win11-Stil). Das Maskottchen (drei Slime-Punkte oben links) hüpft
 bei jedem neuen Prompt und atmet schneller, je mehr Tools laufen. Übertragen werden nur Ereignisname, Sitzungs-ID,
 Projektordner und – bei Alerts – die Prozesskette des Hooks (PIDs + Programmnamen, siehe unten); keine Prompts, keine Tool-Daten.
 
@@ -382,6 +382,7 @@ werden dabei gekürzt. Im Web-UI unter „Ausrichtung“ lässt sich Auto/Quer/H
 | Tippen | bei Alarm: wartendes Programm am PC nach vorn holen – sonst 20 s zwischen Matrix und Metriken umschalten |
 | Lange drücken | bei Alarm: verwerfen – sonst konfigurierbar: nichts, Ansicht 10 min umschalten, Leertaste (Claude-Sprachmodus), Shift+Tab, Enter, Esc, Medientasten |
 | 3 s oben links | Android-Einstellungen (Notausgang) |
+| vom oberen Rand nach unten wischen | Statusleiste/Benachrichtigungen aufklappen (danach wieder Vollbild) |
 
 ### RGB-LED-Leiste
 `/sys/class/leds/<zone>{red,green,blue}/brightness` – die App sucht alle RGB-Zonen und steuert sie gemeinsam

@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
@@ -24,7 +25,8 @@ import android.view.animation.AccelerateDecelerateInterpolator;
  * <li>Touch: Kugel/Formen mit dem Finger in jede Richtung drehen (mit Schwung).</li>
  * <li>Touch: Tippen = beim Alert das wartende Programm am PC öffnen, sonst Ansicht 20 s
  * umschalten; lange drücken = Alert verwerfen bzw. konfigurierbare Aktion;
- * 3 s links oben = Android-Einstellungen (Notausgang).</li>
+ * 3 s links oben = Android-Einstellungen (Notausgang); vom oberen Rand nach unten wischen =
+ * Statusleiste/Benachrichtigungen öffnen.</li>
  * </ul>
  * Alles wird in Design-Einheiten 854 × 480 (quer) bzw. 480 × 854 (hochkant) gezeichnet
  * und auf die echte Größe skaliert; die Activity dreht mit dem Lagesensor.
@@ -36,6 +38,8 @@ final class DisplayView extends View {
         void onLongPress();
 
         void onEscape();
+
+        void onPullDown();
     }
 
     private final Host host;
@@ -67,6 +71,7 @@ final class DisplayView extends View {
     // Schleife
     private boolean running, loopIdle;
     private long lastNanos;
+    private long lastDrawAt;   // uptimeMillis des letzten onDraw (für den Wachhund)
     private int fpsTarget = 60;
     private int frames;
     private long fpsStart;
@@ -89,7 +94,7 @@ final class DisplayView extends View {
     private float lastX, lastY;
     private boolean rotating;   // Finger dreht die 3D-Form
     private long downAt;
-    private boolean longFired, inCorner;
+    private boolean longFired, inCorner, fromTop;
     private final Runnable longPress = new Runnable() {
         @Override
         public void run() {
@@ -243,7 +248,7 @@ final class DisplayView extends View {
     // --------------------------------------------------------------- Schleife
     void resume() {
         running = true;
-        lastNanos = 0;
+        loopIdle = true;   // Schleife immer neu anstoßen – ein Frame während der Pause hat sie beendet
         wake();
     }
 
@@ -255,8 +260,24 @@ final class DisplayView extends View {
         if (running && loopIdle) {
             loopIdle = false;
             lastNanos = 0;
+            lastDrawAt = SystemClock.uptimeMillis();
             invalidate();
         }
+    }
+
+    /**
+     * Wachhund (vom Controller-Takt aufgerufen): Die Schleife soll laufen, aber seit über 1,5 s kam kein
+     * onDraw mehr – z. B. weil ein invalidate() verpufft ist, während das Fenster kurz verdeckt oder
+     * pausiert war. Dann neu anstoßen, statt für immer das letzte Bild stehen zu lassen.
+     */
+    void kick() {
+        if (!running || loopIdle) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastDrawAt < 1500) return;
+        Log.w("DeskView", "Zeichenschleife stand " + (now - lastDrawAt) + " ms – neu angestoßen");
+        lastDrawAt = now;
+        lastNanos = 0;
+        invalidate();
     }
 
     @Override
@@ -282,6 +303,7 @@ final class DisplayView extends View {
     @Override
     protected void onDraw(Canvas c) {
         long now = System.nanoTime();
+        lastDrawAt = SystemClock.uptimeMillis();
         float dt = lastNanos == 0 ? 1f / 60f : Math.min(0.05f, (now - lastNanos) / 1e9f);
         lastNanos = now;
         c.drawColor(Colors.BLACK);
@@ -335,7 +357,10 @@ final class DisplayView extends View {
             fpsStart = ms;
         }
         // nächster Frame
-        if (!running) return;
+        if (!running) {
+            loopIdle = true;  // pausiert: resume()/wake() startet die Schleife wieder
+            return;
+        }
         if (sleeping && sb >= 0.995f && !morphing) {
             loopIdle = true; // komplett schwarz: Schleife ruht bis zum nächsten wake()
             return;
@@ -469,10 +494,20 @@ final class DisplayView extends View {
                 downAt = SystemClock.uptimeMillis();
                 longFired = false;
                 inCorner = x < 110f && y < 110f;
+                fromTop = e.getY() < 40f * getResources().getDisplayMetrics().density;   // echter oberer Rand
                 postDelayed(longPress, 750);
                 if (inCorner) postDelayed(escape, 3000);
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (fromTop) {
+                    if (y - downY > 50f) {
+                        fromTop = false;
+                        cancelPress();
+                        longFired = true;            // kein Tippen beim Loslassen
+                        host.onPullDown();
+                    }
+                    return true;
+                }
                 if (!rotating && canRotate() && Math.hypot(x - downX, y - downY) > 14f) {
                     rotating = true;
                     cancelPress();

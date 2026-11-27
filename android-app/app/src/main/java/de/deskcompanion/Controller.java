@@ -273,6 +273,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
             evaluate(false);
             Frame f = latest;
             if (f != null) feedLeds(f);
+            if (view != null) view.kick();
             main.postDelayed(this, TICK_MS);
         }
     };
@@ -458,5 +459,12 @@ final class Controller implements Link.Sink, DisplayView.Host {
         } catch (Exception e) {
             Log.w(TAG, "Einstellungen: " + e);
         }
+    }
+
+    /** Vom oberen Rand gewischt: Benachrichtigungsleiste aufklappen (die App selbst läuft im Vollbild). */
+    @Override
+    public void onPullDown() {
+        Log.i(TAG, "Statusleiste öffnen");
+        if (activity != null) activity.pullDownStatusBar();
     }
 }

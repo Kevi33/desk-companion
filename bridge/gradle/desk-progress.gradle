@@ -2,7 +2,8 @@
 // testen, egal ob aus VS Code, Terminal, Android Studio oder "expo run:android".
 // Prozent = erledigte / alle Gradle-Schritte, dazu der aktuelle Schritt; am Ende fertig/Fehler
 // (mit Glocke). Läuft die Bridge nicht, passiert nichts. Fehler in diesem Skript brechen nie
-// einen Build ab. Abschalten für einen Build: -PdeskProgress=false
+// einen Build ab und bremsen ihn nicht (gesendet wird in einem eigenen Thread).
+// Abschalten für einen Build: -PdeskProgress=false
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.build.event.BuildEventsListenerRegistry
@@ -12,35 +13,84 @@ import org.gradle.tooling.events.task.TaskFailureResult
 import org.gradle.tooling.events.task.TaskFinishEvent
 
 abstract class DeskProgressService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
+    static final int HEARTBEAT_MS = 20000   // lange Einzelschritte (R8, Lint): Balken trotzdem frisch halten
+    static final int TTL_S = 120            // bricht der Build hart ab, verschwindet der Balken nach 2 min
+
     volatile String url = "http://127.0.0.1:8080/progress"
     volatile String id = "gradle"
     volatile String label = "Gradle"
     volatile int total = 0
     volatile int done = 0
     volatile boolean failed = false
-    volatile boolean offline = false
-    private long lastPost = 0
-    private int lastPct = -1
+    volatile boolean offline = false        // Bridge läuft nicht (Verbindung abgelehnt, nie erreicht)
+    volatile boolean reached = false        // mindestens ein Request ist angekommen
+    volatile boolean closed = false
+    // nicht private: Closures in von Gradle erzeugten Unterklassen sehen private Felder nicht
+    volatile Map pending = null             // jüngster noch nicht gesendeter Zwischenstand
+    volatile int lastPct = -1
+    volatile String lastDetail = ""
+    final Object lock = new Object()
+    Thread sender
 
-    synchronized void post(Map data) {
-        if (offline) return
+    /** Ein Request; true = angekommen. Zeitüberschreitung schaltet NICHT stumm, nur „Bridge läuft nicht“. */
+    boolean send(Map data, int timeoutMs) {
         try {
             def c = (HttpURLConnection) new URL(url).openConnection()
-            c.connectTimeout = 300
-            c.readTimeout = 600
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
             c.requestMethod = "POST"
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.withStream { it.write(groovy.json.JsonOutput.toJson(data).getBytes("UTF-8")) }
             c.inputStream.close()
+            reached = true
+            return true
+        } catch (ConnectException e) {
+            if (!reached) offline = true    // Bridge aus: für diesen Build still bleiben
+            return false
         } catch (Throwable ignored) {
-            offline = true          // Bridge läuft nicht: für diesen Build still bleiben
+            return false                    // langsam/kurz weg: nächster Stand kommt trotzdem
         }
+    }
+
+    /** Zwischenstände: nur der jüngste zählt, ein Thread schickt ihn ab, ohne den Build aufzuhalten. */
+    void queue(Map data) {
+        if (offline || closed) return
+        synchronized (lock) {
+            pending = data
+            if (sender == null) {
+                sender = new Thread({
+                    long lastSent = System.currentTimeMillis()
+                    while (!closed && !offline) {
+                        Map next
+                        synchronized (lock) {
+                            if (pending == null) lock.wait(HEARTBEAT_MS)
+                            next = pending
+                            pending = null
+                        }
+                        if (closed || offline) break
+                        if (next == null && System.currentTimeMillis() - lastSent >= HEARTBEAT_MS - 500) {
+                            next = running(Math.max(0, lastPct), lastDetail)   // Herzschlag
+                        }
+                        if (next != null && send(next, 2000)) lastSent = System.currentTimeMillis()
+                    }
+                } as Runnable, "desk-progress")
+                sender.daemon = true
+                sender.start()
+            } else {
+                lock.notifyAll()
+            }
+        }
+    }
+
+    Map running(int pct, String detail) {
+        [id: id, label: label, progress: pct, state: "running", detail: detail, ttl: TTL_S]
     }
 
     void start(int tasks) {
         total = Math.max(1, tasks)
-        post([id: id, label: label, progress: 0, state: "running", detail: "${total} Schritte"])
+        lastDetail = "${total} Schritte"
+        queue(running(0, lastDetail))
     }
 
     @Override
@@ -50,12 +100,10 @@ abstract class DeskProgressService implements BuildService<BuildServiceParameter
             done++
             if (event.result instanceof TaskFailureResult) failed = true
             int pct = Math.min(99, (int) (done * 100 / total))
-            long now = System.currentTimeMillis()
-            if (pct != lastPct && (now - lastPost > 350 || pct - lastPct >= 5)) {
+            lastDetail = event.descriptor.taskPath.tokenize(':').last()
+            if (pct != lastPct) {
                 lastPct = pct
-                lastPost = now
-                post([id: id, label: label, progress: pct, state: "running",
-                      detail: event.descriptor.taskPath.tokenize(':').last()])
+                queue(running(pct, lastDetail))
             }
         } catch (Throwable ignored) {
         }
@@ -63,9 +111,18 @@ abstract class DeskProgressService implements BuildService<BuildServiceParameter
 
     @Override
     void close() {
-        if (total > 0) {
-            post([id: id, label: label, progress: failed ? Math.max(0, lastPct) : 100, state: failed ? "error" : "done",
-                  detail: failed ? "Build fehlgeschlagen" : "fertig · ${done} Schritte", linger: 90])
+        closed = true
+        synchronized (lock) {
+            pending = null
+            lock.notifyAll()
+        }
+        if (total <= 0 || offline) return
+        def last = [id: id, label: label, progress: failed ? Math.max(0, lastPct) : 100, state: failed ? "error" : "done",
+                    detail: failed ? "Build fehlgeschlagen" : "fertig · ${done} Schritte", linger: 90]
+        // Die Fertig-Meldung ist die wichtigste: bis zu 3 Versuche
+        for (int i = 0; i < 3 && !send(last, 3000); i++) {
+            if (offline) break
+            try { Thread.sleep(300) } catch (Throwable ignored) { }
         }
     }
 }
@@ -75,7 +132,9 @@ try {
     def names = gradle.startParameter.taskNames.collect { it.tokenize(':').last() }
     def lower = names.collect { it.toLowerCase() }
     boolean relevant = lower.any { it =~ /assemble|bundle|install|build|lint|test|release|debug/ }
-    if (findProperty("deskProgress") != "false" && relevant && !root.extensions.extraProperties.has("deskProgressOn")) {
+    // nur der Haupt-Build, nicht eingebundene Builds (z. B. das React-Native-Gradle-Plugin)
+    if (gradle.parent == null && findProperty("deskProgress") != "false" && relevant
+            && !root.extensions.extraProperties.has("deskProgressOn")) {
         root.extensions.extraProperties.set("deskProgressOn", true)
         def service = gradle.sharedServices.registerIfAbsent("deskProgress", DeskProgressService) {}
         project.services.get(BuildEventsListenerRegistry).onTaskCompletion(service)
