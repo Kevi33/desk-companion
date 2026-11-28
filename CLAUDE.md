@@ -6,6 +6,9 @@
   ausgecheckt: `git -C "F:/Deesk companion" merge --ff-only --autostash <branch>` (per Bash), damit dort
   offene, nicht committete Änderungen erhalten bleiben. Geht kein Fast-Forward, normal mergen und
   Konflikte sauber lösen.
+- **Cloud-Sitzungen (claude.ai/code):** Dort gibt es den Haupt-Checkout nicht. Nach dem Push einen PR anlegen und
+  ihn ohne Nachfrage direkt in `main` mergen (Squash). Die APK dort nicht nach `dist/` legen – sie ist mit einem
+  fremden Debug-Schlüssel signiert und ließe sich nicht über die installierte App spielen; bauen am PC.
 - Antworten, Commit-Nachrichten und Kommentare auf Deutsch mit korrekten Umlauten.
 
 ## Projekt
