@@ -319,7 +319,7 @@ final class ShowScene {
     /** Finger zieht (Design-Pixel): sofort mitdrehen, Tempo für den Schwung merken. */
     void drag(float dx, float dy, long timeMs) {
         float k = 3.2f / Math.min(W, H);
-        float yaw = dx * k, pitch = -dy * k;
+        float yaw = dx * k, pitch = dy * k;   // hoch/runter bewusst invertiert (Wunsch), seitlich normal
         rotate(yaw, pitch);
         float dt = lastDragMs > 0 ? Math.max(0.008f, Math.min(0.1f, (timeMs - lastDragMs) / 1000f)) : 0.016f;
         velYaw = 0.5f * velYaw + 0.5f * yaw / dt;

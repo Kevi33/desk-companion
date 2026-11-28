@@ -117,6 +117,24 @@ final class Link {
         }, "dc-action").start();
     }
 
+    /** Einstellung ändern: {@code partialJson} ist ein Teil der Bridge-Konfiguration, z. B. {"display":{"clock":"12h"}}. */
+    void sendSet(String partialJson) {
+        send("{\"type\":\"set\",\"cfg\":" + partialJson + ",\"id\":\"" + deviceId + "\"}");
+    }
+
+    private void send(final String json) {
+        if (pushActive() && pushClient != null) {
+            outbox.add(json);
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                post("/api/device", json);
+            }
+        }, "dc-set").start();
+    }
+
     // ------------------------------------------------------------------ Poll
     private void pollLoop() {
         int failures = 0;

@@ -273,7 +273,11 @@ final class Controller implements Link.Sink, DisplayView.Host {
             evaluate(false);
             Frame f = latest;
             if (f != null) feedLeds(f);
-            if (view != null) view.kick();
+            if (view != null) {
+                view.kick();
+                view.phone.transport = link.transport;
+                view.phone.lastFrameAt = lastFrameAt;
+            }
             main.postDelayed(this, TICK_MS);
         }
     };
@@ -466,5 +470,12 @@ final class Controller implements Link.Sink, DisplayView.Host {
     public void onPullDown() {
         Log.i(TAG, "Statusleiste öffnen");
         if (activity != null) activity.pullDownStatusBar();
+    }
+
+    /** Einstellungsseite: Teilupdate an die Bridge (prüft und speichert wie das Web-UI). */
+    @Override
+    public void onSetting(String json) {
+        Log.i(TAG, "Einstellung: " + json);
+        link.sendSet(json);
     }
 }

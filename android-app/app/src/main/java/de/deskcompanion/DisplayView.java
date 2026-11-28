@@ -40,12 +40,26 @@ final class DisplayView extends View {
         void onEscape();
 
         void onPullDown();
+
+        /** Einstellung auf der Einstellungsseite geändert: JSON-Teilupdate für die Bridge. */
+        void onSetting(String json);
     }
 
     private final Host host;
     final MatrixScene matrix = new MatrixScene();
     final ActiveScene active = new ActiveScene();
     final ShowScene show = new ShowScene();
+    final PhoneScene phone;
+    final SettingsScene settings = new SettingsScene();
+
+    // Wisch-Seiten: 0 = PC (Werte/Animation), 1 = dieses Handy, 2 = Einstellungen – im Kreis
+    private static final int PAGES = 3;
+    private static final long PAGE_RETURN_MS = 60000;   // ohne Berührung zurück zur PC-Seite
+    private int page;
+    private float slide, slideTarget;   // Verschiebung der aktuellen Seite in Design-Einheiten
+    private boolean paging;
+    private long pageTouchedAt;
+    private int lastAlertSeq = -1;
     // Idle-Animation, die gerade läuft: 0 = Matrix, sonst ShowScene.KUGEL / FORMEN
     private int idleScene;
     private int cycleIdx;
@@ -98,7 +112,7 @@ final class DisplayView extends View {
     private final Runnable longPress = new Runnable() {
         @Override
         public void run() {
-            if (inCorner) return;
+            if (inCorner || page != 0 || slide != 0f) return;
             longFired = true;
             ripple(downX, downY, 90f);
             host.onLongPress();
@@ -115,6 +129,7 @@ final class DisplayView extends View {
     DisplayView(Context ctx, Host host) {
         super(ctx);
         this.host = host;
+        phone = new PhoneScene(ctx.getApplicationContext());
         setKeepScreenOn(false);
         setFocusable(true);
         caption.setTextAlign(Paint.Align.CENTER);
@@ -144,6 +159,8 @@ final class DisplayView extends View {
         matrix.configure(c);
         show.configure(c);
         active.setConfig(c);
+        phone.setConfig(c);
+        settings.setConfig(c);
         fpsTarget = c.fps;
         if (ax.length != matrix.count()) allocAnchors();
         wake();
@@ -154,7 +171,22 @@ final class DisplayView extends View {
         if (f.alert != null && f.alert.seq == openedSeq) f.alert.opened = true; // lokal schon angetippt
         frame = f;
         active.onFrame(f);
+        // neuer Alert: sofort zurück auf die PC-Seite, damit er nicht hinter den Wisch-Seiten verschwindet
+        if (f.alert != null && f.alert.seq != lastAlertSeq) {
+            lastAlertSeq = f.alert.seq;
+            goHome();
+        }
         wake();
+    }
+
+    private void goHome() {
+        page = 0;
+        slide = slideTarget = 0f;
+        paging = false;
+    }
+
+    private boolean connected() {
+        return frame != null && !waiting && !sleeping;
     }
 
     void setPresence(boolean waiting, boolean sleeping, String waitText) {
@@ -168,6 +200,7 @@ final class DisplayView extends View {
         if (sleeping != this.sleeping) {
             this.sleeping = sleeping;
             standby.set(sleeping ? 1f : 0f);
+            if (sleeping) goHome();
         }
         wake();
     }
@@ -286,6 +319,9 @@ final class DisplayView extends View {
         dw = portrait ? 480f : 854f;
         dh = portrait ? 854f : 480f;
         active.setSize(dw, dh);
+        phone.setSize(dw, dh);
+        settings.setSize(dw, dh);
+        if (slide != 0f) slide = slideTarget = 0f;
         scale = Math.min(w / dw, h / dh);
         offX = (w - dw * scale) / 2f;
         offY = (h - dh * scale) / 2f;
@@ -311,27 +347,15 @@ final class DisplayView extends View {
         c.translate(offX, offY);
         c.scale(scale, scale);
 
-        boolean wantIdle = effectiveIdle();
-        if (wantIdle != targetIdle) startMorph(wantIdle);
-        float m = morph;
-        boolean settled = !morphing;
-        boolean idleSettled = settled && m >= 0.999f;
-        updateIdleScene(dt, idleSettled, settled && m <= 0.001f);
-        boolean matrixShown = idleScene == 0 || show.leaving();
-        matrix.step(dt, idleSettled && idleScene == 0);
-        if (idleScene != 0) show.step(dt);
-        float d = dim.get();
-        if (idleSettled) {
-            if (matrixShown && !show.leaving()) matrix.draw(c, 1f, d);
-            else show.draw(c, d);
-        } else if (settled && m <= 0.001f) {
-            active.draw(c, 1f, dt);
+        updatePaging(dt);
+        if (page == 0 && slide == 0f) {
+            drawMain(c, dt);
         } else {
-            float aa = targetIdle ? 1f - smooth(0f, 0.45f, m) : smooth(0.55f, 1f, 1f - m);
-            if (aa > 0.01f) active.draw(c, aa, dt);
-            if (idleScene == 0) matrix.drawMorph(c, m, ax, ay, ar, acol);
-            else show.drawMorph(c, m, ax, ay, ar, acol);
+            drawPageAt(c, page, slide, dt);
+            if (slide < 0f) drawPageAt(c, (page + 1) % PAGES, slide + dw, dt);
+            else if (slide > 0f) drawPageAt(c, (page + PAGES - 1) % PAGES, slide - dw, dt);
         }
+        if (page != 0 || slide != 0f) drawPageDots(c);
 
         if (waiting && !sleeping) drawWaiting(c);
         drawRipple(c, dt);
@@ -353,6 +377,7 @@ final class DisplayView extends View {
         if (fpsStart == 0) fpsStart = ms;
         if (ms - fpsStart >= 2000) {
             fps = frames * 1000f / (ms - fpsStart);
+            phone.fps = fps;
             frames = 0;
             fpsStart = ms;
         }
@@ -370,6 +395,70 @@ final class DisplayView extends View {
         } else {
             long spent = (System.nanoTime() - now) / 1000000L;
             postInvalidateDelayed(Math.max(1L, 1000L / fpsTarget - spent));
+        }
+    }
+
+    // ---------------------------------------------------------- Wisch-Seiten
+    private void drawPageAt(Canvas c, int p, float off, float dt) {
+        c.save();
+        c.translate(off, 0f);
+        c.clipRect(0f, 0f, dw, dh);
+        if (p == 0) drawMain(c, dt);
+        else if (p == 1) phone.draw(c, dt);
+        else settings.draw(c, dt, connected());
+        c.restore();
+    }
+
+    /** Einrasten nach dem Loslassen (weich) und Rückkehr zur PC-Seite nach einer Minute ohne Berührung. */
+    private void updatePaging(float dt) {
+        if (paging) return;
+        if (page != 0 && slideTarget == 0f && slide == 0f
+                && SystemClock.uptimeMillis() - pageTouchedAt > PAGE_RETURN_MS) {
+            slideTarget = page == 1 ? dw : -dw;   // auf kürzestem Weg zurück zu Seite 0
+        }
+        if (slide == slideTarget) return;
+        slide += (slideTarget - slide) * Math.min(1f, dt * 14f);
+        if (Math.abs(slideTarget - slide) < 0.8f) {
+            if (slideTarget <= -dw + 1f) page = (page + 1) % PAGES;
+            else if (slideTarget >= dw - 1f) page = (page + PAGES - 1) % PAGES;
+            slide = slideTarget = 0f;
+            pageTouchedAt = SystemClock.uptimeMillis();
+        }
+    }
+
+    private void drawPageDots(Canvas c) {
+        float pos = page - slide / dw;   // fließende Position fürs Mitwandern
+        float cx = dw / 2f, y = dh - 13f;
+        for (int i = 0; i < PAGES; i++) {
+            float d = Math.abs(i - pos);
+            d = Math.min(d, PAGES - d);
+            float on = Math.max(0f, 1f - d);
+            overlay.setColor(Colors.lerp(Colors.FAINT, cfg.accent, on));
+            c.drawCircle(cx + (i - 1) * 18f, y, 3.5f + 1.5f * on, overlay);
+        }
+    }
+
+    private void drawMain(Canvas c, float dt) {
+        boolean wantIdle = effectiveIdle();
+        if (wantIdle != targetIdle) startMorph(wantIdle);
+        float m = morph;
+        boolean settled = !morphing;
+        boolean idleSettled = settled && m >= 0.999f;
+        updateIdleScene(dt, idleSettled, settled && m <= 0.001f);
+        boolean matrixShown = idleScene == 0 || show.leaving();
+        matrix.step(dt, idleSettled && idleScene == 0);
+        if (idleScene != 0) show.step(dt);
+        float d = dim.get();
+        if (idleSettled) {
+            if (matrixShown && !show.leaving()) matrix.draw(c, 1f, d);
+            else show.draw(c, d);
+        } else if (settled && m <= 0.001f) {
+            active.draw(c, 1f, dt);
+        } else {
+            float aa = targetIdle ? 1f - smooth(0f, 0.45f, m) : smooth(0.55f, 1f, 1f - m);
+            if (aa > 0.01f) active.draw(c, aa, dt);
+            if (idleScene == 0) matrix.drawMorph(c, m, ax, ay, ar, acol);
+            else show.drawMorph(c, m, ax, ay, ar, acol);
         }
     }
 
@@ -491,7 +580,14 @@ final class DisplayView extends View {
                 lastX = x;
                 lastY = y;
                 rotating = false;
+                paging = false;
+                if (slide != 0f && !paging) {   // Einrasten läuft noch: sofort abschließen
+                    if (slideTarget <= -dw + 1f) page = (page + 1) % PAGES;
+                    else if (slideTarget >= dw - 1f) page = (page + PAGES - 1) % PAGES;
+                    slide = slideTarget = 0f;
+                }
                 downAt = SystemClock.uptimeMillis();
+                pageTouchedAt = downAt;
                 longFired = false;
                 inCorner = x < 110f && y < 110f;
                 fromTop = e.getY() < 40f * getResources().getDisplayMetrics().density;   // echter oberer Rand
@@ -506,6 +602,16 @@ final class DisplayView extends View {
                         longFired = true;            // kein Tippen beim Loslassen
                         host.onPullDown();
                     }
+                    return true;
+                }
+                if (!rotating && !paging && !canRotate() && Math.abs(x - downX) > 22f
+                        && Math.abs(x - downX) > Math.abs(y - downY) * 1.4f) {
+                    paging = true;           // waagerecht gewischt: Seite wechseln
+                    cancelPress();
+                }
+                if (paging) {
+                    slide = slideTarget = Math.max(-dw, Math.min(dw, x - downX));
+                    wake();
                     return true;
                 }
                 if (!rotating && canRotate() && Math.hypot(x - downX, y - downY) > 14f) {
@@ -523,6 +629,15 @@ final class DisplayView extends View {
                 return true;
             case MotionEvent.ACTION_UP:
                 cancelPress();
+                if (paging) {
+                    paging = false;
+                    float dx = x - downX;
+                    boolean fling = Math.abs(dx) > 50f && SystemClock.uptimeMillis() - downAt < 280;
+                    slideTarget = dx < -dw * 0.2f || (fling && dx < 0) ? -dw
+                            : dx > dw * 0.2f || (fling && dx > 0) ? dw : 0f;
+                    wake();
+                    return true;
+                }
                 if (rotating) {
                     rotating = false;
                     show.release();
@@ -530,11 +645,22 @@ final class DisplayView extends View {
                 }
                 if (!longFired && SystemClock.uptimeMillis() - downAt < 600 && Math.hypot(x - downX, y - downY) < 40f) {
                     ripple(x, y, 40f);
-                    host.onTap();
+                    if (slide != 0f) return true;
+                    if (page == 2) {
+                        String json = settings.tap(x, y, connected());
+                        if (json != null) host.onSetting(json);
+                    } else if (page == 0) {
+                        host.onTap();
+                    }
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 cancelPress();
+                if (paging) {
+                    paging = false;
+                    slideTarget = 0f;
+                    wake();
+                }
                 if (rotating) {
                     rotating = false;
                     show.release();
@@ -547,7 +673,7 @@ final class DisplayView extends View {
 
     /** Kugel/Formen stehen im Idle: mit dem Finger drehen statt tippen. */
     private boolean canRotate() {
-        return idleScene != 0 && !morphing && morph >= 0.999f && !show.leaving();
+        return page == 0 && slide == 0f && idleScene != 0 && !morphing && morph >= 0.999f && !show.leaving();
     }
 
     private void cancelPress() {

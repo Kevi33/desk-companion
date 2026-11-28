@@ -492,4 +492,12 @@ class ConfigStore:
                 "volume": d["claude"]["volume"],
             },
             "touch": dict(d["touch"]),
+            # Werte für die Einstellungsseite am Handy (siehe state.DEVICE_SETTABLE)
+            "ui": {
+                "night": d["night"]["enabled"],
+                "idle_mode": d["idle"]["mode"],
+                "apps": d["alerts"]["apps"],
+                "palettes": [[pid, p["name"]] for pid, p in PALETTES.items()]
+                + ([["custom", "Eigene Farben"]] if d.get("palette") == "custom" else []),
+            },
         }

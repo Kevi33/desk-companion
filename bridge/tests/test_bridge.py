@@ -281,6 +281,28 @@ class AlertFocusTests(unittest.TestCase):
         self.assertEqual(state.alert_tap(seq)["action"], "dismiss")
         self.assertIsNone(self.hooks.view()["alert"])
 
+    def test_device_set_only_allowed_keys(self):
+        state = BridgeState(self.store, None, None, self.hooks, None)
+        rev = self.store.rev
+        r = state.handle_device({"type": "set", "id": "x", "cfg": {
+            "display": {"clock": "12h", "sleep_timeout_s": 300},   # sleep_timeout_s ist am Handy nicht erlaubt
+            "palette": "amber_mono",
+            "server": {"port": 9999},
+        }}, "push", "d")
+        self.assertTrue(r["ok"])
+        cfg = self.store.get()
+        self.assertEqual(cfg["display"]["clock"], "12h")
+        self.assertEqual(cfg["palette"], "amber_mono")
+        self.assertEqual(cfg["display"]["sleep_timeout_s"], DEFAULT_CONFIG["display"]["sleep_timeout_s"])
+        self.assertEqual(cfg["server"]["port"], DEFAULT_CONFIG["server"]["port"])
+        self.assertGreater(self.store.rev, rev)
+        ui = self.store.device_config()["ui"]
+        self.assertIn(["amber_mono", "Amber Monochrome"], ui["palettes"])
+        # ungültige Werte werden wie beim Web-UI abgelehnt
+        r = state.handle_device({"type": "set", "id": "x", "cfg": {"display": {"clock": "99h"}}}, "push", "d")
+        self.assertFalse(r["ok"])
+        self.assertEqual(self.store.get()["display"]["clock"], "12h")
+
     def test_claude_alert_has_priority_over_app_messages(self):
         apps = AppAlerts(self.store, self.hooks)
         state = BridgeState(self.store, None, None, self.hooks, None, apps)

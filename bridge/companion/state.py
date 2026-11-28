@@ -242,7 +242,41 @@ class BridgeState:
                         dev[k] = v
         if typ == "action":
             return self._action(str(msg.get("action", "")), msg.get("seq"))
+        if typ == "set":
+            return self._device_set(msg.get("cfg"))
         return {"ok": True}
+
+    # Einstellungen, die das Handy auf seiner Einstellungsseite ändern darf (Rest nur übers Web-UI).
+    DEVICE_SETTABLE = {
+        "palette": None,
+        "animation": ("idle",),
+        "display": ("brightness", "orientation", "clock"),
+        "claude": ("volume", "alert_chime"),
+        "idle": ("mode",),
+        "night": ("enabled",),
+        "alerts": ("apps",),
+    }
+
+    def _device_set(self, partial) -> dict:
+        """Teilupdate vom Handy: nur erlaubte Schlüssel, Prüfung wie beim Web-UI."""
+        if not isinstance(partial, dict):
+            return {"ok": False, "error": "kein Objekt"}
+        clean: dict = {}
+        for sec, val in partial.items():
+            if sec not in self.DEVICE_SETTABLE:
+                continue
+            keys = self.DEVICE_SETTABLE[sec]
+            if keys is None:
+                clean[sec] = val
+            elif isinstance(val, dict):
+                sub = {k: v for k, v in val.items() if k in keys}
+                if sub:
+                    clean[sec] = sub
+        if not clean:
+            return {"ok": False, "error": "nichts Erlaubtes"}
+        changed, errors = self.config.update(clean)
+        log.info("Einstellung vom Handy: %s%s", clean, f" – Fehler: {errors}" if errors else "")
+        return {"ok": not errors, "changed": changed, "errors": errors}
 
     def _action(self, action: str, seq=None) -> dict:
         try:

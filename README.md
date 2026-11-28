@@ -365,7 +365,8 @@ Im Web-UI unter „Animation → Idle-Animation“ (Live-Vorschau oben zeigt sie
 | **Wechsel** | Matrix → Kugel → Formen, alle `cycle_min` Minuten (Standard 5) |
 
 **Mit dem Finger drehen:** Kugel und Formen lassen sich durch Wischen in jede Richtung drehen, mit Schwung; danach
-übernimmt langsam wieder die Eigendrehung. Tippen schaltet weiterhin 20 s auf die Metriken. In der Web-Vorschau geht
+übernimmt langsam wieder die Eigendrehung. Hoch/runter ist invertiert (Finger nach oben kippt die Form nach unten),
+seitlich dreht sie mit dem Finger. Tippen schaltet weiterhin 20 s auf die Metriken. In der Web-Vorschau geht
 dasselbe mit der Maus. Beim Umschalten fliegen die Punkte aus der Matrix in die Kugel bzw. die Formen (und zurück),
 beim Wechsel in die Aktiv-Ansicht fliegen sie in die Ringe. Farben und Tempo kommen aus Palette und „Geschwindigkeit“.
 
@@ -383,6 +384,18 @@ werden dabei gekürzt. Im Web-UI unter „Ausrichtung“ lässt sich Auto/Quer/H
 | Lange drücken | bei Alarm: verwerfen – sonst konfigurierbar: nichts, Ansicht 10 min umschalten, Leertaste (Claude-Sprachmodus), Shift+Tab, Enter, Esc, Medientasten |
 | 3 s oben links | Android-Einstellungen (Notausgang) |
 | vom oberen Rand nach unten wischen | Statusleiste/Benachrichtigungen aufklappen (danach wieder Vollbild) |
+| waagerecht wischen | Seiten im Kreis: PC-Werte → **Dieses Handy** → **Einstellungen** → PC-Werte (in beide Richtungen; nicht während Kugel/Formen gedreht werden) |
+
+**Seite „Dieses Handy“:** Akku (Stand, Laden/Quelle), CPU-Last und -Takt, RAM, interner Speicher, Akkutemperatur und
+-spannung, Laufzeit, Verbindung zur Bridge, App-Version/FPS – alles vom Xperia selbst, ohne Root.
+
+**Seite „Einstellungen“:** Farbpalette, Idle-Animation, Helligkeit, Lautstärke, Hinweiston, Ansicht
+(Automatisch/Immer Werte/Immer Animation), Ausrichtung, Uhr, Nachtmodus und Windows-Mitteilungen. Tippen schaltet
+weiter, bei Zahlen links „−“, rechts „+“. Die Änderung geht an die Bridge (`type: "set"`), wird dort wie im Web-UI
+geprüft und gespeichert und steht damit auch sofort im Browser. Erlaubt sind nur diese Schlüssel
+(`DEVICE_SETTABLE` in `bridge/companion/state.py`); ohne PC-Verbindung sind die Kacheln gesperrt.
+
+Nach einer Minute ohne Berührung und bei jedem neuen Alarm springt das Display zurück auf die PC-Seite.
 
 ### RGB-LED-Leiste
 `/sys/class/leds/<zone>{red,green,blue}/brightness` – die App sucht alle RGB-Zonen und steuert sie gemeinsam
