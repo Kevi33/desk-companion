@@ -5,7 +5,7 @@ samt aktueller Werte. Das Handy baut daraus die scrollbare Liste (Schalter, −/
 Auswahlliste für mehrere Möglichkeiten) und schickt Änderungen als ``{"type": "set", "cfg": {...}}`` zurück.
 Angenommen werden nur Pfade aus dieser Liste (``SETTABLE``); geprüft wird wie beim Web-UI über das Schema.
 
-Nicht am Handy: eigene Palettenfarben, Ignorierliste, Claude-Ordner/CLI-Pfad, adb und Server – das sind
+Nicht am Handy: eigene Palettenfarben, Ignorierliste, Wetter-Ort, Claude-Ordner/CLI-Pfad, adb und Server – das sind
 Texteingaben bzw. Dinge, mit denen man sich die Verbindung zum Handy selbst abschneiden könnte.
 
 Eintragsformat (kompakt, wird 1:1 als JSON verschickt):
@@ -118,6 +118,11 @@ STATIC_ITEMS: list[dict] = [
     _d(_n("night.display_brightness", "Helligkeit nachts", 0.02, 1.0, 0.02, "pct"), "night.enabled", True),
     _d(_b("night.mute", "Töne nachts stumm"), "night.enabled", True),
     _d(_b("night.led_off", "LEDs nachts aus"), "night.enabled", True),
+
+    _g("Wetter", "Ort und Aktualisierung im Browser (localhost:8080)"),
+    _b("weather.enabled", "Wetter-Seite"),
+    _d(_b("weather.anim", "Animierter Himmel"), "weather.enabled", True),
+    _d(_n("weather.refresh_min", "Aktualisieren alle", 5, 120, 5, "min"), "weather.enabled", True),
 
     _g("Strom", "Wann der Bildschirm schlafen geht"),
     _n("display.sleep_timeout_s", "Bildschirm-Timeout", 10, 600, 5, "s"),

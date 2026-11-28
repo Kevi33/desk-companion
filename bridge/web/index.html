@@ -175,6 +175,15 @@ select{padding-right:26px}
     <div class="row"><label>Töne nachts stumm</label><label class="sw"><input type="checkbox" data-path="night.mute"><span></span></label></div>
   </section>
 
+  <section class="card">
+    <h2>Wetter <span class="sp"></span><button class="btn" data-act="weather">Aktualisieren</button></h2>
+    <div class="row"><label>Wetter-Seite am Handy<span class="hint">einmal nach links wischen; Daten von Open-Meteo, ohne Konto</span></label><label class="sw"><input type="checkbox" data-path="weather.enabled"><span></span></label></div>
+    <div class="row stack"><label>Ort<span class="hint">z. B. „Köln“ oder „Springfield, US“ – leer = grob über die Internet-Adresse bestimmen</span></label><input type="text" data-path="weather.city" placeholder="automatisch"></div>
+    <div class="row"><label>Animierter Himmel<span class="hint">Sonne, Wolken, Regen, Schnee, Gewitter – passend zum aktuellen Wetter</span></label><label class="sw"><input type="checkbox" data-path="weather.anim"><span></span></label></div>
+    <div class="row"><label>Aktualisieren alle</label><input type="range" min="5" max="120" step="5" data-path="weather.refresh_min"><output data-out="weather.refresh_min" data-fmt="min"></output></div>
+    <p class="note" id="wx-info"></p>
+  </section>
+
 </div>
 <div class="col">
 
@@ -365,6 +374,7 @@ function bind() {
     "demo": ["/api/demo-task", "Demo-Task gestartet"],
     "dismiss": ["/api/dismiss", "Alarm verworfen"],
     "focus": ["/api/focus", "Programm wird nach vorn geholt"],
+    "weather": ["/api/weather/refresh", "Wetter wird abgefragt"],
   };
   $$("[data-act]").forEach(b => b.addEventListener("click", async () => {
     const [path, msg] = acts[b.dataset.act];
@@ -539,6 +549,12 @@ function render() {
     rows.push(["LEDs", `${dv.led || "–"}${dv.leds ? " (" + dv.leds + ")" : ""}`]);
   } else rows.push(["App", "hat sich noch nicht gemeldet"]);
   $("#dev").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  // Wetter
+  const ws = state.weather || {}, wx = f.wx;
+  $("#wx-info").textContent = !ws.enabled ? "Wetter-Seite ist aus." :
+    wx ? `${wx.place}: ${wx.t != null ? Math.round(wx.t) + " °C" : "–"}, ${wx.text} · Stand vor ${Math.max(0, Math.round((ws.age_s || 0) / 60))} min` +
+         (ws.error ? ` · letzter Versuch: ${ws.error}` : "") :
+    ws.error ? "Fehler: " + ws.error : "Wird geladen …";
   // Tasks
   const tasks = f.tasks || [];
   $("#tasks").innerHTML = tasks.length ? tasks.map(t => `<div class="task"><div class="t"><span>${t.label}</span><span>${t.progress == null ? "läuft" : Math.round(t.progress) + " %"}${t.eta != null ? " · noch " + resetText(Math.ceil(t.eta / 60)) : ""}</span></div>

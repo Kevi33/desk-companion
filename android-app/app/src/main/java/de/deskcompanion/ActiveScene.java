@@ -64,6 +64,9 @@ final class ActiveScene {
     private final Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
     private int lastMinute = -1;
     private String clockText = "--:--", dateText = "";
+    // Wetter klein in der Kopfzeile (null = aus)
+    private Frame.Weather wx;
+    private WeatherIcons wxIcons;
     private int lastEs = -1;
     private float hopT = 9f;
     private int verbIdx;
@@ -285,6 +288,11 @@ final class ActiveScene {
     }
 
     // ------------------------------------------------------------ Kopfzeile
+    void setWeather(Frame.Weather w) {
+        wx = w;
+        if (w != null && wxIcons == null) wxIcons = new WeatherIcons();
+    }
+
     private void drawHeader(Canvas c) {
         drawMascot(c, 22f, 34f);
         // Uhr + Datum (PC-Zeit) – entfällt, wenn ohnehin die große Uhr steht
@@ -299,6 +307,18 @@ final class ActiveScene {
             textR.setColor(a(Colors.DIM));
             c.drawText(dateText, W - M - 16f - cw, 43f, textR);
             right = W - M - 16f - cw - textR.measureText(dateText) - 14f;
+        }
+        // Wetter: Symbol + Temperatur links neben Datum/Uhr
+        Frame.Weather w = wx;
+        if (w != null && !Float.isNaN(w.t) && wxIcons != null) {
+            String tv = Math.round(w.t) + "°";
+            textR.setTextSize(19f);
+            textR.setColor(a(Colors.TEXT));
+            float x = right - 4f;
+            c.drawText(tv, x, 42f, textR);
+            float tw = textR.measureText(tv);
+            wxIcons.draw(c, x - tw - 16f, 35f, 11f, w.code, w.day, alpha);
+            right = x - tw - 34f;
         }
         // Status mit Spinner (hochkant gekürzt, damit er nicht in die Uhr läuft)
         boolean alertOn = f != null && f.alert != null;

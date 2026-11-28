@@ -62,6 +62,12 @@ final class Link {
         this.sink = sink;
     }
 
+    private volatile int knownWx = -1;
+
+    void setKnownWx(int rev) {
+        knownWx = rev;
+    }
+
     void setKnownRev(int rev) {
         knownRev = rev;
     }
@@ -145,7 +151,8 @@ final class Link {
                 sleep(1000);
                 continue;
             }
-            StringBuilder url = new StringBuilder(BASE_URL).append("/stats?cfg=").append(knownRev);
+            StringBuilder url = new StringBuilder(BASE_URL).append("/stats?cfg=").append(knownRev)
+                    .append("&wx=").append(knownWx);
             if (t0 - lastStatus >= STATUS_EVERY_MS) {
                 try {
                     url.append("&dev=").append(URLEncoder.encode(sink.statusJson(), "UTF-8"));

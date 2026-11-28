@@ -130,6 +130,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "volume": 70,
     },
     "touch": {"long_press": "none"},
+    "weather": {
+        "enabled": True,           # Wetter-Seite am Handy (Daten von Open-Meteo)
+        "city": "",                # leer = Ort grob über die IP bestimmen
+        "refresh_min": 15,
+        "anim": True,              # animierter Himmel (Regen, Schnee, Wolken …)
+    },
     "adb": {
         "enabled": True,
         "path": "",                # leer = automatisch suchen
@@ -228,6 +234,12 @@ SCHEMA: dict[str, Any] = {
         "volume": _num(0, 100, True),
     },
     "touch": {"long_press": _enum(*LONG_PRESS_ACTIONS)},
+    "weather": {
+        "enabled": BOOL,
+        "city": TEXT,
+        "refresh_min": _num(5, 120, True),
+        "anim": BOOL,
+    },
     "adb": {
         "enabled": BOOL,
         "path": TEXT,
@@ -497,6 +509,7 @@ class ConfigStore:
                 "volume": d["claude"]["volume"],
             },
             "touch": dict(d["touch"]),
+            "weather": {k: d["weather"][k] for k in ("enabled", "anim")},
             # Einstellungsseite am Handy: Einträge + aktuelle Werte (siehe device_settings.py)
             "ui": _device_ui(d),
         }

@@ -49,6 +49,10 @@ final class Controller implements Link.Sink, DisplayView.Host {
 
     volatile Config config;
     private volatile Frame latest;
+    // Wetter kommt nur bei neuer Revision mit – deshalb hier festhalten, nicht nur im (überschreibbaren) latest
+    private volatile Frame.Weather weather;
+    private volatile boolean wxDirty;
+    private int wxSerial;
     private volatile long lastFrameAt;
     private volatile boolean applyPosted;
     private boolean everConnected;
@@ -97,6 +101,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
         activity = a;
         view = v;
         v.setConfig(config);
+        v.setWeather(weather);
         a.applyOrientation();
         Frame f = latest;
         if (f != null) v.onFrame(f);
@@ -114,6 +119,12 @@ final class Controller implements Link.Sink, DisplayView.Host {
     @Override
     public void onFrame(Frame f, String transport) {
         lastFrameAt = SystemClock.elapsedRealtime();
+        if (f.hasWx) {
+            link.setKnownWx(f.wxRev);
+            if (f.wx != null) f.wx.serial = ++wxSerial;
+            weather = f.wx;
+            wxDirty = true;
+        }
         if (f.cfg != null) {
             link.setKnownRev(f.cfg.rev);
             final Config c = f.cfg;
@@ -151,7 +162,13 @@ final class Controller implements Link.Sink, DisplayView.Host {
                 lastCmdSeq = f.cmdSeq;
                 if (f.cmdName != null) command(f.cmdName);
             }
-            if (view != null) view.onFrame(f);
+            if (view != null) {
+                if (wxDirty) {
+                    wxDirty = false;
+                    view.setWeather(weather);
+                }
+                view.onFrame(f);
+            }
             if (f.night != lastNight) {
                 lastNight = f.night;
                 if (activity != null) activity.applyBrightness();

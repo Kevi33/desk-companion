@@ -162,7 +162,13 @@ def make_handler(app):
                         app.state.handle_device(dev, "poll", "poll:" + str(dev.get("id", "phone"))[:40])
                 except ValueError:
                     pass
-            frame, _ = app.state.build_frame(known)
+            known_wx = None
+            if q.get("wx"):
+                try:
+                    known_wx = int(q["wx"][0])
+                except ValueError:
+                    known_wx = None
+            frame, _ = app.state.build_frame(known, known_wx)
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:
@@ -227,6 +233,10 @@ def make_handler(app):
                 return self._json(app.state.handle_device(body, "poll", dev_id))
             if path == "/api/command":
                 return self._json({"ok": True, "cmd": app.state.command(str(body.get("name", "")))})
+            if path == "/api/weather/refresh":
+                if getattr(app, "weather", None) is not None:
+                    app.weather.refresh()
+                return self._json({"ok": True})
             if path == "/api/test-alert":
                 return self._json({"ok": True, "alert": app.hooks.test_alert()})
             if path == "/api/dismiss":
