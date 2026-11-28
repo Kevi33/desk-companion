@@ -9,6 +9,7 @@ final class Colors {
     static final int CARD = 0xFF101010;
     static final int TRACK = 0xFF242424;
     static final int GOOD = 0xFF7FA35B;
+    static final int BATTERY = 0xFF46D160;  // Akku voll genug: helles, sattes Grün
     static final int WARN = 0xFFE0A03A;
     static final int BAD = 0xFFD4483B;
     static final int FABLE = 0xFF9775C7;

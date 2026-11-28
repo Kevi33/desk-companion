@@ -38,6 +38,7 @@ final class PhoneScene {
 
     // Messwerte (NaN = unbekannt)
     private long sampledAt, diskAt;
+    private boolean charging;
     private float bat = Float.NaN, batTemp = Float.NaN, cpu = Float.NaN, ram = Float.NaN, disk = Float.NaN;
     private final Smooth batS = new Smooth(500), cpuS = new Smooth(500), ramS = new Smooth(500), diskS = new Smooth(500);
     private String batSub = "", cpuSub = "", ramSub = "", diskSub = "", tempStr = "–", voltStr = "";
@@ -121,6 +122,7 @@ final class PhoneScene {
         int mv = b.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
         voltStr = mv > 0 ? "Akku · " + String.format(java.util.Locale.GERMANY, "%.2f V", mv / 1000.0) : "Akku";
         int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, 0), pl = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+        charging = st == BatteryManager.BATTERY_STATUS_CHARGING;
         String src = pl == BatteryManager.BATTERY_PLUGGED_USB ? "USB" : pl == BatteryManager.BATTERY_PLUGGED_AC ? "Netzteil" : "";
         batSub = st == BatteryManager.BATTERY_STATUS_FULL ? "voll" + (src.length() > 0 ? " · " + src : "")
                 : st == BatteryManager.BATTERY_STATUS_CHARGING ? "lädt · " + src
@@ -211,16 +213,16 @@ final class PhoneScene {
             float x = x0 + (i % cols) * (tw + GAP), y = y0 + (i / cols) * (th + GAP);
             switch (i) {
                 case 0:
-                    ringTile(c, x, y, tw, th, "AKKU", batSub, batS, batColor());
+                    ringTile(c, x, y, tw, th, "AKKU", batSub, batS, batColor(), charging);
                     break;
                 case 1:
-                    ringTile(c, x, y, tw, th, "CPU", cpuSub, cpuS, color(1));
+                    ringTile(c, x, y, tw, th, "CPU", cpuSub, cpuS, color(1), false);
                     break;
                 case 2:
-                    ringTile(c, x, y, tw, th, "RAM", ramSub, ramS, color(2));
+                    ringTile(c, x, y, tw, th, "RAM", ramSub, ramS, color(2), false);
                     break;
                 case 3:
-                    ringTile(c, x, y, tw, th, "SPEICHER", diskSub, diskS, color(0));
+                    ringTile(c, x, y, tw, th, "SPEICHER", diskSub, diskS, color(0), false);
                     break;
                 case 4:
                     tempTile(c, x, y, tw, th);
@@ -234,7 +236,7 @@ final class PhoneScene {
 
     private int batColor() {
         if (Float.isNaN(bat)) return Colors.DIM;
-        return bat < 15f ? Colors.BAD : bat < 30f ? Colors.WARN : Colors.GOOD;
+        return bat < 15f ? Colors.BAD : bat < 30f ? Colors.WARN : Colors.BATTERY;
     }
 
     private int color(int i) {
@@ -256,7 +258,9 @@ final class PhoneScene {
         c.drawRoundRect(rect, 14f, 14f, fill);
     }
 
-    private void ringTile(Canvas c, float x, float y, float w, float h, String label, String sub, Smooth val, int col) {
+    /** @param charging Lade-Animation: ein heller Schimmer läuft über den gefüllten Teil des Rings. */
+    private void ringTile(Canvas c, float x, float y, float w, float h, String label, String sub, Smooth val, int col,
+                          boolean charging) {
         card(c, x, y, w, h);
         text.setTextSize(14f);
         text.setColor(Colors.DIM);
@@ -272,10 +276,22 @@ final class PhoneScene {
         int full = (int) lit;
         float frac = lit - full;
         float dotR = Math.max(2f, rr * 0.075f);
+        // Schimmer-Position: wandert in 1,6 s vom Anfang bis zum Füllstand, dann kurze Pause
+        float span = Math.max(1f, lit), head = -99f;
+        if (charging && has) {
+            float ph = (t % 2.2f) / 1.6f;
+            if (ph <= 1f) head = ph * (span + 4f) - 2f;
+        }
         for (int i = 0; i < RING_DOTS; i++) {
             int dc = i < full ? col : (i == full && has ? Colors.lerp(Colors.TRACK, col, frac) : Colors.TRACK);
+            float d = Math.abs(i - head), r = dotR;
+            if (d < 3f && i <= full) {
+                float k = 1f - d / 3f;
+                dc = Colors.lerp(dc, 0xFFFFFFFF, 0.55f * k);
+                r = dotR * (1f + 0.35f * k);
+            }
             fill.setColor(dc);
-            c.drawCircle(cx + ringCos[i] * rr, cy + ringSin[i] * rr, dotR, fill);
+            c.drawCircle(cx + ringCos[i] * rr, cy + ringSin[i] * rr, r, fill);
         }
         float size = Math.max(22f, rr * 0.62f);
         textC.setTextSize(size);

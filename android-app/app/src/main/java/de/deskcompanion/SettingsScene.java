@@ -15,8 +15,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Wisch-Seite „Einstellungen“: alle Einstellungen, die die Bridge dafür freigibt (bridge/companion/device_settings.py),
- * als scrollbare, gruppierte Liste.
+ * Wisch-Seite „Einstellungen“: alle Einstellungen, die die Bridge dafür freigibt (bridge/companion/device_settings.py).
+ * Die Gruppen sind Kategorien – quer als Leiste links, hochkant als Kacheln oben –, rechts bzw. darunter stehen nur
+ * die Einträge der gewählten Kategorie. Einträge mit {@code "d": [pfad, wert]} erscheinen nur, wenn die Einstellung
+ * {@code pfad} gerade {@code wert} ist (z. B. Nachtzeiten nur bei eingeschaltetem Nachtmodus).
  * <ul>
  * <li>Schalter: Antippen schaltet um.</li>
  * <li>Zahlen und Uhrzeiten: „−“/„+“, gedrückt halten wiederholt.</li>
@@ -30,13 +32,20 @@ final class SettingsScene {
         void send(String json);
     }
 
-    private static final float M = 14f, TOP = 64f, BOTTOM = 26f, ROW = 52f, HEAD = 30f;
+    private static final float M = 14f, TOP = 64f, BOTTOM = 26f, ROW = 52f, HINT = 30f, CHIP = 40f, GAP = 6f;
     private static final long SEND_DELAY_MS = 450, PENDING_MS = 5000, HOLD_MS = 450, REPEAT_MS = 110;
 
     // ------------------------------------------------------------ Modell
+    private static final class Group {
+        String name, hint = "";
+        final ArrayList<Row> rows = new ArrayList<Row>();
+    }
+
     private static final class Row {
-        boolean header;
         String path, label, kind, fmt = "";
+        String depPath;                   // nur sichtbar, wenn value(depPath) == depVal
+        Object depVal;
+        boolean visible = true;
         double min, max, step = 1;
         Object[] ov = new Object[0];      // Optionswerte (roh aus JSON: String/Integer/…)
         String[] ol = new String[0];      // Optionsnamen
@@ -54,7 +63,15 @@ final class SettingsScene {
 
     private final View host;
     private final Sender sender;
-    private final ArrayList<Row> rows = new ArrayList<Row>();
+    private final ArrayList<Group> groups = new ArrayList<Group>();
+    private int sel;                  // gewählte Kategorie
+    private String selName = "";
+    private int navDown = -1;         // beim Aufsetzen getroffene Kategorie
+    private float navFlash = 1f;      // Aufleuchten nach Kategoriewechsel
+    // Geometrie (layout)
+    private boolean land = true;
+    private float navW, navItemH, chipW, panelX, panelW, panelTop;
+    private int chipCols = 1;
     private final Map<String, Pending> pending = new HashMap<String, Pending>();
     private final Map<String, Object> dirty = new HashMap<String, Object>();
     private Config cfg = new Config();
@@ -121,61 +138,108 @@ final class SettingsScene {
     }
 
     private void build(JSONArray items) {
-        rows.clear();
+        groups.clear();
         if (items != null) {
+            Group g = null;
             for (int i = 0; i < items.length(); i++) {
                 JSONObject o = items.optJSONObject(i);
                 if (o == null) continue;
-                Row r = new Row();
                 if (o.has("g")) {
-                    r.header = true;
-                    r.label = o.optString("g");
-                } else {
-                    r.path = o.optString("p");
-                    r.label = o.optString("l", r.path);
-                    r.kind = o.optString("k", "bool");
-                    r.fmt = o.optString("f", "");
-                    r.min = o.optDouble("min", 0);
-                    r.max = o.optDouble("max", 100);
-                    r.step = o.optDouble("st", 1);
-                    JSONArray opts = o.optJSONArray("o");
-                    if (opts != null) {
-                        int n = opts.length();
-                        r.ov = new Object[n];
-                        r.ol = new String[n];
-                        if ("palette".equals(r.kind)) r.oc = new int[n][];
-                        for (int k = 0; k < n; k++) {
-                            JSONArray e = opts.optJSONArray(k);
-                            r.ov[k] = e != null ? e.opt(0) : "";
-                            r.ol[k] = e != null ? e.optString(1, String.valueOf(r.ov[k])) : "";
-                            if (r.oc != null) {
-                                JSONArray cols = e != null ? e.optJSONArray(2) : null;
-                                int[] cc = new int[cols != null ? cols.length() : 0];
-                                for (int q = 0; q < cc.length; q++) cc[q] = Colors.parse(cols.optString(q), 0xFFFFFFFF);
-                                r.oc[k] = cc;
-                            }
+                    g = new Group();
+                    g.name = o.optString("g");
+                    g.hint = o.optString("h", "");
+                    groups.add(g);
+                    continue;
+                }
+                if (g == null) {
+                    g = new Group();
+                    g.name = "Allgemein";
+                    groups.add(g);
+                }
+                Row r = new Row();
+                r.path = o.optString("p");
+                r.label = o.optString("l", r.path);
+                r.kind = o.optString("k", "bool");
+                r.fmt = o.optString("f", "");
+                r.min = o.optDouble("min", 0);
+                r.max = o.optDouble("max", 100);
+                r.step = o.optDouble("st", 1);
+                JSONArray dep = o.optJSONArray("d");
+                if (dep != null && dep.length() >= 2) {
+                    r.depPath = dep.optString(0);
+                    r.depVal = dep.opt(1);
+                }
+                JSONArray opts = o.optJSONArray("o");
+                if (opts != null) {
+                    int n = opts.length();
+                    r.ov = new Object[n];
+                    r.ol = new String[n];
+                    if ("palette".equals(r.kind)) r.oc = new int[n][];
+                    for (int k = 0; k < n; k++) {
+                        JSONArray e = opts.optJSONArray(k);
+                        r.ov[k] = e != null ? e.opt(0) : "";
+                        r.ol[k] = e != null ? e.optString(1, String.valueOf(r.ov[k])) : "";
+                        if (r.oc != null) {
+                            JSONArray cols = e != null ? e.optJSONArray(2) : null;
+                            int[] cc = new int[cols != null ? cols.length() : 0];
+                            for (int q = 0; q < cc.length; q++) cc[q] = Colors.parse(cols.optString(q), 0xFFFFFFFF);
+                            r.oc[k] = cc;
                         }
                     }
                 }
-                rows.add(r);
+                g.rows.add(r);
             }
         }
+        // gewählte Kategorie über Neuaufbau (neue Revision) hinweg behalten
+        sel = 0;
+        for (int i = 0; i < groups.size(); i++) if (groups.get(i).name.equals(selName)) sel = i;
+        if (!groups.isEmpty()) selName = groups.get(sel).name;
         layout();
     }
 
+    private Group current() {
+        return sel >= 0 && sel < groups.size() ? groups.get(sel) : null;
+    }
+
+    private void select(int i) {
+        if (i < 0 || i >= groups.size() || i == sel) return;
+        closePicker(true);
+        stopHold();
+        sel = i;
+        selName = groups.get(i).name;
+        scrollY = 0f;
+        vel = 0f;
+        navFlash = 0f;
+        layout();
+    }
+
+    /** Geometrie und sichtbare Zeilen der gewählten Kategorie (billig, läuft jedes Bild). */
     private void layout() {
+        int n = groups.size();
+        land = W >= H;
+        if (land) {
+            navW = Math.min(176f, W * 0.21f);
+            navItemH = n > 0 ? Math.min(46f, (H - TOP - BOTTOM) / n) : 46f;
+            panelX = M + navW + 10f;
+            panelW = W - M - panelX;
+            panelTop = TOP;
+        } else {
+            chipCols = Math.max(1, (n + 1) / 2);
+            int chipRows = n > chipCols ? 2 : 1;
+            chipW = (W - 2 * M - GAP * (chipCols - 1)) / chipCols;
+            panelX = M;
+            panelW = W - 2 * M;
+            panelTop = TOP + chipRows * CHIP + (chipRows - 1) * GAP + 14f;
+        }
         float y = 0f;
-        Row prev = null;
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            if (r.header) {
-                if (prev != null) prev.last = true;
-                y += i == 0 ? 0f : 14f;
-                r.y = y;
-                r.h = HEAD;
-                y += HEAD;
-                prev = null;
-            } else {
+        Group g = current();
+        if (g != null) {
+            if (g.hint.length() > 0) y += HINT;
+            Row prev = null;
+            for (int i = 0; i < g.rows.size(); i++) {
+                Row r = g.rows.get(i);
+                r.visible = r.depPath == null || same(value(r.depPath), r.depVal);
+                if (!r.visible) continue;
                 r.first = prev == null;
                 r.last = false;
                 r.y = y;
@@ -183,14 +247,28 @@ final class SettingsScene {
                 y += ROW;
                 prev = r;
             }
+            if (prev != null) prev.last = true;
         }
-        if (prev != null) prev.last = true;
         contentH = y + 10f;
         clampScroll();
     }
 
+    private int navAt(float x, float y) {
+        int n = groups.size();
+        if (land) {
+            if (x < M - 6f || x > M + navW + 4f || y < TOP) return -1;
+            int i = (int) ((y - TOP) / navItemH);
+            return i < n ? i : -1;
+        }
+        if (y < TOP || y > panelTop - 8f || x < M) return -1;
+        int row = (int) ((y - TOP) / (CHIP + GAP)), col = (int) ((x - M) / (chipW + GAP));
+        if (col >= chipCols) return -1;
+        int i = row * chipCols + col;
+        return i < n ? i : -1;
+    }
+
     private float viewH() {
-        return H - TOP - BOTTOM;
+        return H - BOTTOM - panelTop;
     }
 
     private float maxScroll() {
@@ -210,12 +288,16 @@ final class SettingsScene {
 
     // ------------------------------------------------------------- Werte
     private Object value(Row r) {
-        Pending p = pending.get(r.path);
+        return value(r.path);
+    }
+
+    private Object value(String path) {
+        Pending p = pending.get(path);
         if (p != null) {
             if (!p.sent || (cfg.rev == p.rev && SystemClock.uptimeMillis() < p.until)) return p.val;
-            pending.remove(r.path);
+            pending.remove(path);
         }
-        return cfg.uiValues != null ? cfg.uiValues.opt(r.path) : null;
+        return cfg.uiValues != null ? cfg.uiValues.opt(path) : null;
     }
 
     private boolean isPending(Row r) {
@@ -381,7 +463,8 @@ final class SettingsScene {
             return;
         }
         vel = 0f;
-        Row r = rowAt(y);
+        navDown = navAt(x, y);
+        Row r = navDown >= 0 ? null : rowAt(x, y);
         if (r != null && enabled && ("num".equals(r.kind) || "time".equals(r.kind))) {
             int dir = buttonAt(r, x);
             if (dir != 0) {
@@ -449,8 +532,14 @@ final class SettingsScene {
             if (SystemClock.uptimeMillis() - lastMoveAt > 80) vel = 0f;   // Finger stand still: kein Schwung
             return;
         }
-        if (scrolled || wasRepeating || !enabled) return;
-        Row r = rowAt(y);
+        if (scrolled || wasRepeating) return;
+        if (navDown >= 0) {
+            if (navAt(x, y) == navDown) select(navDown);   // Kategorien gehen auch ohne Verbindung
+            navDown = -1;
+            return;
+        }
+        if (!enabled) return;
+        Row r = rowAt(x, y);
         if (r == null) return;
         if ("bool".equals(r.kind)) {
             Object v = value(r);
@@ -465,6 +554,7 @@ final class SettingsScene {
 
     void cancel() {
         stopHold();
+        navDown = -1;
         dragging = false;
         pickDragging = false;
     }
@@ -495,19 +585,20 @@ final class SettingsScene {
         repeating = false;
     }
 
-    private Row rowAt(float y) {
-        if (y < TOP || y > H - BOTTOM) return null;
-        float cy = y - TOP + scrollY;
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            if (!r.header && cy >= r.y && cy < r.y + r.h) return r;
+    private Row rowAt(float x, float y) {
+        Group g = current();
+        if (g == null || y < panelTop || y > H - BOTTOM || x < panelX - 4f) return null;
+        float cy = y - panelTop + scrollY;
+        for (int i = 0; i < g.rows.size(); i++) {
+            Row r = g.rows.get(i);
+            if (r.visible && cy >= r.y && cy < r.y + r.h) return r;
         }
         return null;
     }
 
     /** −1 = Minus, +1 = Plus, 0 = daneben. */
     private int buttonAt(Row r, float x) {
-        float right = W - M;
+        float right = panelX + panelW;
         float plusX = right - 26f, minusX = plusX - 122f;
         if (Math.abs(x - plusX) < 34f) return 1;
         if (Math.abs(x - minusX) < 34f) return -1;
@@ -517,7 +608,10 @@ final class SettingsScene {
     // --------------------------------------------------------- Auswahlliste
     private Row pickRow() {
         if (pickPath == null) return null;
-        for (int i = 0; i < rows.size(); i++) if (pickPath.equals(rows.get(i).path)) return rows.get(i);
+        for (int i = 0; i < groups.size(); i++) {
+            ArrayList<Row> rows = groups.get(i).rows;
+            for (int k = 0; k < rows.size(); k++) if (pickPath.equals(rows.get(k).path)) return rows.get(k);
+        }
         return null;
     }
 
@@ -632,6 +726,8 @@ final class SettingsScene {
             pickPath = null;
         }
         pickFlashT += dt;
+        navFlash = Math.min(1f, navFlash + dt * 3f);
+        layout();   // Sichtbarkeit hängt von Werten ab (auch von vorläufigen)
 
         // Kopf
         text.setTextSize(24f);
@@ -644,22 +740,30 @@ final class SettingsScene {
                 : W >= H ? "wirkt sofort · auch im Browser" : "wirkt sofort";
         c.drawText(hint, W - M - 4f, 42f, textR);
 
-        // Liste
+        drawNav(c);
+
+        // Einträge der gewählten Kategorie
+        Group g = current();
         c.save();
-        c.clipRect(0f, TOP - 2f, W, H - BOTTOM);
-        c.translate(0f, TOP - scrollY);
+        c.clipRect(panelX - 2f, panelTop - 2f, W, H - BOTTOM);
+        c.translate(0f, panelTop - scrollY);
         float visTop = scrollY - 4f, visBot = scrollY + viewH() + 4f;
-        float x = M, w = W - 2 * M;
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            if (r.y + r.h < visTop || r.y > visBot) continue;
-            if (r.header) {
+        float x = panelX, w = panelW;
+        if (g != null) {
+            if (g.hint.length() > 0 && visTop < HINT) {
                 text.setTextSize(13f);
-                text.setColor(Colors.alpha(cfg.accent, enabled ? 1f : 0.5f));
-                c.drawText(r.label.toUpperCase(java.util.Locale.GERMANY), x + 6f, r.y + r.h - 9f, text);
-                continue;
+                text.setColor(enabled ? Colors.DIM : Colors.FAINT);
+                c.drawText(fit(g.hint, text, w - 12f), x + 6f, HINT - 11f, text);
             }
-            drawRow(c, r, x, w);
+            for (int i = 0; i < g.rows.size(); i++) {
+                Row r = g.rows.get(i);
+                if (!r.visible || r.y + r.h < visTop || r.y > visBot) continue;
+                drawRow(c, r, x, w);
+            }
+        } else {
+            text.setTextSize(15f);
+            text.setColor(Colors.FAINT);
+            c.drawText("Noch keine Einstellungen von der Bridge.", x + 6f, 30f, text);
         }
         c.restore();
 
@@ -667,13 +771,67 @@ final class SettingsScene {
         float max = maxScroll();
         if (max > 0f) {
             float vh = viewH(), bh = Math.max(30f, vh * vh / contentH);
-            float by = TOP + (vh - bh) * (scrollY / max);
+            float by = panelTop + (vh - bh) * (scrollY / max);
             fill.setColor(Colors.alpha(Colors.DIM, 0.25f + 0.5f * barA));
             rect.set(W - 6f, by, W - 3f, by + bh);
             c.drawRoundRect(rect, 1.5f, 1.5f, fill);
         }
 
         if (pickPath != null && pickA > 0.01f) drawPicker(c);
+    }
+
+    /** Kategorien: quer als Leiste links, hochkant als Kacheln in zwei Reihen. */
+    private void drawNav(Canvas c) {
+        int n = groups.size();
+        int acc = cfg.accent;
+        for (int i = 0; i < n; i++) {
+            Group g = groups.get(i);
+            boolean on = i == sel, press = i == navDown && !scrolled;
+            if (land) {
+                float y = TOP + i * navItemH;
+                rect.set(M, y + 2f, M + navW, y + navItemH - 2f);
+                if (on || press) {
+                    fill.setColor(on ? 0xFF1A1A1A : 0xFF121212);
+                    c.drawRoundRect(rect, 10f, 10f, fill);
+                }
+                if (on) {
+                    float k = 1f - navFlash;
+                    if (k > 0f) {
+                        fill.setColor(Colors.alpha(acc, 0.25f * k));
+                        c.drawRoundRect(rect, 10f, 10f, fill);
+                    }
+                    fill.setColor(enabled ? acc : Colors.FAINT);
+                    float bh = Math.min(18f, navItemH - 16f);
+                    rect.set(M + 4f, y + navItemH / 2f - bh / 2f, M + 7.5f, y + navItemH / 2f + bh / 2f);
+                    c.drawRoundRect(rect, 2f, 2f, fill);
+                }
+                text.setTextSize(Math.min(17f, navItemH * 0.42f));
+                text.setColor(on ? Colors.TEXT : Colors.DIM);
+                c.drawText(fit(g.name, text, navW - 26f), M + 18f, y + navItemH / 2f + 6f, text);
+            } else {
+                int row = i / chipCols, col = i % chipCols;
+                float x = M + col * (chipW + GAP), y = TOP + row * (CHIP + GAP);
+                rect.set(x, y, x + chipW, y + CHIP);
+                fill.setColor(on ? Colors.alpha(acc, enabled ? 0.22f + 0.2f * (1f - navFlash) : 0.12f)
+                        : press ? 0xFF181818 : Colors.CARD);
+                c.drawRoundRect(rect, 12f, 12f, fill);
+                if (on) {
+                    line.setStrokeWidth(1.5f);
+                    line.setColor(enabled ? acc : Colors.FAINT);
+                    c.drawRoundRect(rect, 12f, 12f, line);
+                }
+                textB.setTextSize(14f);
+                float tw = textB.measureText(g.name);
+                if (tw > chipW - 12f) textB.setTextSize(Math.max(10f, 14f * (chipW - 12f) / tw));   // lieber kleiner als „…“
+                textB.setColor(on ? Colors.TEXT : Colors.DIM);
+                c.drawText(fit(g.name, textB, chipW - 8f), x + chipW / 2f, y + CHIP / 2f + 5f, textB);
+            }
+        }
+        if (land) {
+            line.setStrokeWidth(1f);
+            line.setColor(0xFF1C1C1C);
+            c.drawLine(M + navW + 5f, TOP + 4f, M + navW + 5f, H - BOTTOM - 4f, line);
+        }
     }
 
     private void drawRow(Canvas c, Row r, float x, float w) {
@@ -735,6 +893,7 @@ final class SettingsScene {
                 int k = indexOf(r, value(r));
                 int[] cols = k >= 0 ? r.oc[k] : null;
                 if (cols != null) {
+                    left -= 6f;
                     for (int q = cols.length - 1; q >= 0; q--) {
                         left -= 14f;
                         fill.setColor(enabled ? cols[q] : Colors.shade(cols[q], 0.4f));
