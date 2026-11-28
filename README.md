@@ -384,19 +384,30 @@ werden dabei gekürzt. Im Web-UI unter „Ausrichtung“ lässt sich Auto/Quer/H
 | Lange drücken | bei Alarm: verwerfen – sonst konfigurierbar: nichts, Ansicht 10 min umschalten, Leertaste (Claude-Sprachmodus), Shift+Tab, Enter, Esc, Medientasten |
 | 3 s oben links | Android-Einstellungen (Notausgang) |
 | vom oberen Rand nach unten wischen | Statusleiste/Benachrichtigungen aufklappen (danach wieder Vollbild) |
-| waagerecht wischen | Seiten im Kreis: PC-Werte → **Dieses Handy** → **Einstellungen** → PC-Werte (in beide Richtungen; nicht während Kugel/Formen gedreht werden) |
+| waagerecht wischen | Seiten im Kreis: PC-Werte → **Wetter** → **Dieses Handy** → **Einstellungen** → PC-Werte (in beide Richtungen; nicht während Kugel/Formen gedreht werden) |
+
+**Seite „Wetter“:** animierter Himmel passend zum Wetter und zur Tageszeit – Sonne mit Strahlen und Mond in seiner
+echten Phase stehen da, wo sie gerade wirklich stehen, nachts funkeln Sterne (ab und zu eine Sternschnuppe), Wolken
+ziehen mit dem Wind, Regen fällt schräg und spritzt auf, Schnee tanzt, Nebel wabert, bei Gewitter blitzt es doppelt.
+In der Dämmerung färbt sich der Himmel orange-rosa, ein Wetterwechsel blendet in einigen Sekunden über. Darüber:
+Ort, Temperatur, Max/Min/gefühlt, die nächsten Stunden als Kurve mit Regenwahrscheinlichkeit, 7 Tage mit
+Temperaturbalken (Farbverlauf kalt → warm, heute mit Punkt für jetzt), Sonnenbogen mit Auf-/Untergang, Wind, Feuchte
+und UV. Die Daten holt die Bridge alle 15 min von [Open-Meteo](https://open-meteo.com) (kostenlos, ohne Konto); den Ort
+trägt man im Web-UI ein („Köln“, „Springfield, US“) – leer = grob über die Internet-Adresse. Klein steht das Wetter
+auch in der Kopfzeile der PC-Seite. Die Seite läuft mit höchstens 30 FPS; „Animierter Himmel“ aus = stehendes Bild.
 
 **Seite „Dieses Handy“:** Akku (Stand, Laden/Quelle), CPU-Last und -Takt, RAM, interner Speicher, Akkutemperatur und
 -spannung, Laufzeit, Verbindung zur Bridge, App-Version/FPS – alles vom Xperia selbst, ohne Root.
 
-**Seite „Einstellungen“:** fast alles aus dem Web-UI als scrollbare, gruppierte Liste (Darstellung, Animation, Töne,
-Alarme & Mitteilungen, Nachtmodus, angezeigte Werte, Automatik, Display & Strom, LED-Leiste, Claude). Schalter
+**Seite „Einstellungen“:** fast alles aus dem Web-UI, nach Kategorien (Anzeige, Werte, Automatik, Animation, Töne,
+Alarme, Nacht, Wetter, Strom, LEDs, Claude) – quer als Leiste links, hochkant als Kacheln oben; was gerade nichts
+bewirkt (z. B. Nachtzeiten bei ausgeschaltetem Nachtmodus), ist ausgeblendet. Schalter
 schalten beim Antippen um; Zahlen und Uhrzeiten haben „−“/„+“ (gedrückt halten wiederholt); was mehrere Möglichkeiten
 hat (Palette mit Farbvorschau, Idle-Animation, Lange drücken, Claude-Alarm bei … usw.), öffnet eine Auswahlliste.
 Welche Einstellungen es gibt, schickt die Bridge mit (`bridge/companion/device_settings.py`) – neue Einträge braucht
 es nur dort. Änderungen gehen gesammelt als `type: "set"` an die Bridge, werden wie im Web-UI geprüft und gespeichert
 und stehen sofort auch im Browser. Nicht am Handy: eigene Palettenfarben, Ignorierliste, Claude-Ordner, adb und
-Server (Texteingaben bzw. Gefahr, sich die Verbindung abzuschneiden). Ohne PC-Verbindung ist die Liste gesperrt.
+Server, Wetter-Ort (Texteingaben bzw. Gefahr, sich die Verbindung abzuschneiden). Ohne PC-Verbindung ist die Liste gesperrt.
 
 Nach einer Minute ohne Berührung und bei jedem neuen Alarm springt das Display zurück auf die PC-Seite.
 
@@ -510,6 +521,7 @@ Wird beim ersten Start angelegt, vom Web-UI geschrieben und bei Handänderungen 
 | `idle` | `mode` (auto/active/idle), `cpu_threshold`, `gpu_threshold`, `net_threshold_mbs`, `idle_after_s`, `active_after_s` |
 | `claude` | `enabled`, `config_dirs`, `cli_path`, `poll_seconds`, `alert_on`, `alert_chime`, `reset_chime`, `volume` |
 | `touch` | `long_press` |
+| `weather` | `enabled`, `city` (leer = per IP), `refresh_min` (5–120), `anim` |
 | `adb` | `enabled`, `path`, `mode` (auto/forward/reverse), `device_port`, `forward_base_port`, `push_interval_ms`, `root_chmod`, `wake_on_attach` |
 | `server` | `host`, `port` |
 

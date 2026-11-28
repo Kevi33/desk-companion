@@ -86,13 +86,14 @@ class IdleDecider:
 
 
 class BridgeState:
-    def __init__(self, config, metrics, claude, hooks, tasks, apps=None):
+    def __init__(self, config, metrics, claude, hooks, tasks, apps=None, weather=None):
         self.config = config
         self.metrics = metrics
         self.claude = claude
         self.hooks = hooks
         self.tasks = tasks
         self.apps = apps          # Mitteilungen anderer Apps (notifications.AppAlerts)
+        self.weather = weather    # Wetter-Seite (weather.Weather)
         self.idle = IdleDecider()
         self.started = time.time()
         self._lock = threading.Lock()
@@ -199,7 +200,9 @@ class BridgeState:
         self._frame_cache = None
         return ok
 
-    def build_frame(self, known_rev: int | None) -> tuple[dict, int]:
+    def build_frame(self, known_rev: int | None, known_wx: int | None = None) -> tuple[dict, int]:
+        """Frame fürs Handy. ``cfg`` bzw. ``wx`` (Wetter) nur, wenn das Handy eine ältere Revision kennt;
+        die aktuelle Wetter-Revision steht immer in ``wxr``."""
         core = self._core()
         now = time.time()
         with self._lock:
@@ -214,6 +217,11 @@ class BridgeState:
         frame["cfg_rev"] = rev
         if known_rev != rev:
             frame["cfg"] = self.config.device_config()
+        if self.weather is not None:
+            wrev = self.weather.rev
+            frame["wxr"] = wrev
+            if known_wx != wrev:
+                frame["wx"] = self.weather.view()
         return frame, rev
 
     # --------------------------------------------------------------- Geräte
@@ -306,6 +314,7 @@ class BridgeState:
             "adb": self.adb.status() if self.adb is not None else {"enabled": False},
             "claude_accounts": self.claude.accounts_view(),
             "notifications": self.apps.status_view() if self.apps is not None else {"status": "aus"},
+            "weather": self.weather.status() if self.weather is not None else {"enabled": False},
             "config": cfg,
             "config_rev": self.config.rev,
             "palette": self.config.palette(),

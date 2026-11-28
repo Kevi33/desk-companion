@@ -51,11 +51,15 @@ final class DisplayView extends View {
     final ShowScene show = new ShowScene();
     final PhoneScene phone;
     final SettingsScene settings;
+    final WeatherScene weather = new WeatherScene();
 
-    // Wisch-Seiten: 0 = PC (Werte/Animation), 1 = dieses Handy, 2 = Einstellungen – im Kreis
-    private static final int PAGES = 3;
+    // Wisch-Seiten im Kreis: PC (Werte/Animation), Wetter (wenn an), dieses Handy, Einstellungen
+    static final int P_MAIN = 0, P_WEATHER = 1, P_PHONE = 2, P_SETTINGS = 3;
+    private int[] pages = {P_MAIN, P_WEATHER, P_PHONE, P_SETTINGS};
     private static final long PAGE_RETURN_MS = 60000;   // ohne Berührung zurück zur PC-Seite
-    private int page;
+    private int page;            // Index in pages
+    private boolean autoReturn;  // läuft gerade die Rückkehr zur PC-Seite (ggf. über mehrere Seiten)
+    private Frame.Weather weatherData;
     private float slide, slideTarget;   // Verschiebung der aktuellen Seite in Design-Einheiten
     private boolean paging;
     private long pageTouchedAt;
@@ -167,9 +171,35 @@ final class DisplayView extends View {
         active.setConfig(c);
         phone.setConfig(c);
         settings.setConfig(c);
+        weather.setConfig(c);
+        active.setWeather(c.weatherOn ? weatherData : null);
+        int[] want = c.weatherOn ? new int[]{P_MAIN, P_WEATHER, P_PHONE, P_SETTINGS} : new int[]{P_MAIN, P_PHONE, P_SETTINGS};
+        if (want.length != pages.length) {
+            int cur = pageId();
+            pages = want;
+            page = 0;
+            for (int i = 0; i < pages.length; i++) if (pages[i] == cur) page = i;
+            slide = slideTarget = 0f;
+            paging = false;
+        }
         fpsTarget = c.fps;
         if (ax.length != matrix.count()) allocAnchors();
         wake();
+    }
+
+    void setWeather(Frame.Weather w) {
+        weatherData = w;
+        weather.setWeather(w);
+        active.setWeather(cfg.weatherOn ? w : null);
+        wake();
+    }
+
+    private int pageId() {
+        return pages[Math.min(page, pages.length - 1)];
+    }
+
+    private int pageCount() {
+        return pages.length;
     }
 
     void onFrame(Frame f) {
@@ -177,6 +207,7 @@ final class DisplayView extends View {
         if (f.alert != null && f.alert.seq == openedSeq) f.alert.opened = true; // lokal schon angetippt
         frame = f;
         active.onFrame(f);
+        weather.setClock(f.localMs, f.serverMs, f.receivedAt);
         // neuer Alert: sofort zurück auf die PC-Seite, damit er nicht hinter den Wisch-Seiten verschwindet
         if (f.alert != null && f.alert.seq != lastAlertSeq) {
             lastAlertSeq = f.alert.seq;
@@ -186,13 +217,14 @@ final class DisplayView extends View {
     }
 
     private void goHome() {
+        autoReturn = false;
         setPage(0);
         slide = slideTarget = 0f;
         paging = false;
     }
 
     private void setPage(int p) {
-        if (page == 2 && p != 2) settings.reset();   // Auswahl schließen, Offenes senden
+        if (pageId() == P_SETTINGS && pages[p] != P_SETTINGS) settings.reset();   // Auswahl schließen, Offenes senden
         page = p;
     }
 
@@ -332,6 +364,7 @@ final class DisplayView extends View {
         active.setSize(dw, dh);
         phone.setSize(dw, dh);
         settings.setSize(dw, dh);
+        weather.setSize(dw, dh);
         if (slide != 0f) slide = slideTarget = 0f;
         scale = Math.min(w / dw, h / dh);
         offX = (w - dw * scale) / 2f;
@@ -363,8 +396,8 @@ final class DisplayView extends View {
             drawMain(c, dt);
         } else {
             drawPageAt(c, page, slide, dt);
-            if (slide < 0f) drawPageAt(c, (page + 1) % PAGES, slide + dw, dt);
-            else if (slide > 0f) drawPageAt(c, (page + PAGES - 1) % PAGES, slide - dw, dt);
+            if (slide < 0f) drawPageAt(c, (page + 1) % pageCount(), slide + dw, dt);
+            else if (slide > 0f) drawPageAt(c, (page + pageCount() - 1) % pageCount(), slide - dw, dt);
         }
         if (page != 0 || slide != 0f) drawPageDots(c);
 
@@ -401,11 +434,15 @@ final class DisplayView extends View {
             loopIdle = true; // komplett schwarz: Schleife ruht bis zum nächsten wake()
             return;
         }
-        if (fpsTarget >= 58) {
+        int fpsNow = fpsTarget;
+        if (pageId() == P_WEATHER && slide == 0f && !paging) {
+            fpsNow = Math.min(fpsTarget, cfg.weatherAnim ? 30 : 5);   // Himmel braucht keine 60 FPS – schont das Handy
+        }
+        if (fpsNow >= 58) {
             invalidate();
         } else {
             long spent = (System.nanoTime() - now) / 1000000L;
-            postInvalidateDelayed(Math.max(1L, 1000L / fpsTarget - spent));
+            postInvalidateDelayed(Math.max(1L, 1000L / fpsNow - spent));
         }
     }
 
@@ -414,8 +451,10 @@ final class DisplayView extends View {
         c.save();
         c.translate(off, 0f);
         c.clipRect(0f, 0f, dw, dh);
-        if (p == 0) drawMain(c, dt);
-        else if (p == 1) phone.draw(c, dt);
+        int id = pages[p];
+        if (id == P_MAIN) drawMain(c, dt);
+        else if (id == P_WEATHER) weather.draw(c, dt, connected());
+        else if (id == P_PHONE) phone.draw(c, dt);
         else settings.draw(c, dt, connected());
         c.restore();
     }
@@ -424,28 +463,31 @@ final class DisplayView extends View {
     private void updatePaging(float dt) {
         if (paging) return;
         if (page != 0 && slideTarget == 0f && slide == 0f
-                && SystemClock.uptimeMillis() - pageTouchedAt > PAGE_RETURN_MS) {
-            slideTarget = page == 1 ? dw : -dw;   // auf kürzestem Weg zurück zu Seite 0
+                && (autoReturn || SystemClock.uptimeMillis() - pageTouchedAt > PAGE_RETURN_MS)) {
+            autoReturn = true;
+            slideTarget = page <= pageCount() / 2 ? dw : -dw;   // auf kürzestem Weg zurück zu Seite 0
         }
         if (slide == slideTarget) return;
         slide += (slideTarget - slide) * Math.min(1f, dt * 14f);
         if (Math.abs(slideTarget - slide) < 0.8f) {
-            if (slideTarget <= -dw + 1f) setPage((page + 1) % PAGES);
-            else if (slideTarget >= dw - 1f) setPage((page + PAGES - 1) % PAGES);
+            if (slideTarget <= -dw + 1f) setPage((page + 1) % pageCount());
+            else if (slideTarget >= dw - 1f) setPage((page + pageCount() - 1) % pageCount());
             slide = slideTarget = 0f;
-            pageTouchedAt = SystemClock.uptimeMillis();
+            if (page == 0) autoReturn = false;
+            if (!autoReturn) pageTouchedAt = SystemClock.uptimeMillis();
         }
     }
 
     private void drawPageDots(Canvas c) {
         float pos = page - slide / dw;   // fließende Position fürs Mitwandern
         float cx = dw / 2f, y = dh - 13f;
-        for (int i = 0; i < PAGES; i++) {
+        int n = pageCount();
+        for (int i = 0; i < n; i++) {
             float d = Math.abs(i - pos);
-            d = Math.min(d, PAGES - d);
+            d = Math.min(d, n - d);
             float on = Math.max(0f, 1f - d);
             overlay.setColor(Colors.lerp(Colors.FAINT, cfg.accent, on));
-            c.drawCircle(cx + (i - 1) * 18f, y, 3.5f + 1.5f * on, overlay);
+            c.drawCircle(cx + (i - (n - 1) / 2f) * 18f, y, 3.5f + 1.5f * on, overlay);
         }
     }
 
@@ -593,8 +635,8 @@ final class DisplayView extends View {
                 rotating = false;
                 paging = false;
                 if (slide != 0f && !paging) {   // Einrasten läuft noch: sofort abschließen
-                    if (slideTarget <= -dw + 1f) setPage((page + 1) % PAGES);
-                    else if (slideTarget >= dw - 1f) setPage((page + PAGES - 1) % PAGES);
+                    if (slideTarget <= -dw + 1f) setPage((page + 1) % pageCount());
+                    else if (slideTarget >= dw - 1f) setPage((page + pageCount() - 1) % pageCount());
                     slide = slideTarget = 0f;
                 }
                 downAt = SystemClock.uptimeMillis();
@@ -604,7 +646,8 @@ final class DisplayView extends View {
                 fromTop = e.getY() < 40f * getResources().getDisplayMetrics().density;   // echter oberer Rand
                 postDelayed(longPress, 750);
                 if (inCorner) postDelayed(escape, 3000);
-                if (page == 2 && slide == 0f) settings.down(x, y);
+                autoReturn = false;
+                if (pageId() == P_SETTINGS && slide == 0f) settings.down(x, y);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (fromTop) {
@@ -616,7 +659,7 @@ final class DisplayView extends View {
                     }
                     return true;
                 }
-                if (page == 2 && slide == 0f && !paging && settings.move(x, y)) {
+                if (pageId() == P_SETTINGS && slide == 0f && !paging && settings.move(x, y)) {
                     cancelPress();           // Einstellungen scrollen / Auswahlliste / −/+ halten
                     wake();
                     return true;
@@ -625,7 +668,7 @@ final class DisplayView extends View {
                         && Math.abs(x - downX) > Math.abs(y - downY) * 1.4f) {
                     paging = true;           // waagerecht gewischt: Seite wechseln
                     cancelPress();
-                    if (page == 2) settings.cancel();
+                    if (pageId() == P_SETTINGS) settings.cancel();
                 }
                 if (paging) {
                     slide = slideTarget = Math.max(-dw, Math.min(dw, x - downX));
@@ -661,7 +704,7 @@ final class DisplayView extends View {
                     show.release();
                     return true;
                 }
-                if (page == 2 && slide == 0f) {
+                if (pageId() == P_SETTINGS && slide == 0f) {
                     settings.up(x, y);       // Tippen, Scroll-Ende, −/+ loslassen, Auswahlliste
                     if (Math.hypot(x - downX, y - downY) < 14f) ripple(x, y, 30f);
                     return true;

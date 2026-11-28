@@ -84,6 +84,7 @@ def main() -> int:
     from companion.http_api import BridgeHTTPServer, make_handler
     from companion.notifications import AppAlerts, ToastWatcher
     from companion.watchers import ResolveWatcher
+    from companion.weather import Weather
     from companion.state import BridgeState
     from companion.tasks import TaskBoard
 
@@ -97,7 +98,8 @@ def main() -> int:
     app.hooks = HookTracker(config)
     app.claude = ClaudeUsage(config, app.hooks)
     app.apps = AppAlerts(config, app.hooks)
-    app.state = BridgeState(config, metrics, app.claude, app.hooks, app.tasks, app.apps)
+    app.weather = Weather(config)
+    app.state = BridgeState(config, metrics, app.claude, app.hooks, app.tasks, app.apps, app.weather)
     # Querverbindungen: Alerts/Resets läuten am Handy, Hook-Ereignisse planen Claude-Abfragen
     app.hooks.on_alert = lambda alert: app.state.ring("alert")
     app.apps.on_alert = lambda alert: app.state.ring("alert")
@@ -128,6 +130,7 @@ def main() -> int:
 
     metrics.start()
     app.claude.start()
+    app.weather.start()
     app.adb.start()
     toasts = ToastWatcher(config, app.apps)
     toasts.start()
@@ -164,6 +167,7 @@ def main() -> int:
         resolve_watch.stop()
         app.adb.stop()
         app.claude.stop()
+        app.weather.stop()
         metrics.stop()
         httpd.server_close()
         if pid_file:

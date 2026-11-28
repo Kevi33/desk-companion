@@ -61,6 +61,9 @@ final class Config {
     // Touch
     String longPress = "none";
 
+    // Wetter-Seite
+    boolean weatherOn = true, weatherAnim = true;
+
     // Einstellungsseite am Handy: Einträge und Werte kommen fertig von der Bridge (device_settings.py)
     JSONArray uiItems;
     JSONObject uiValues;
@@ -139,6 +142,13 @@ final class Config {
         }
         JSONObject t = o.optJSONObject("touch");
         if (t != null) c.longPress = t.optString("long_press", "none");
+        JSONObject wx = o.optJSONObject("weather");
+        if (wx != null) {
+            c.weatherOn = wx.optBoolean("enabled", true);
+            c.weatherAnim = wx.optBoolean("anim", true);
+        } else {
+            c.weatherOn = false;   // ältere Bridge ohne Wetter: keine leere Seite zeigen
+        }
         JSONObject ui = o.optJSONObject("ui");
         if (ui != null) {
             c.uiItems = ui.optJSONArray("items");

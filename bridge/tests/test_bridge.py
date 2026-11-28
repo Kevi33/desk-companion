@@ -18,6 +18,8 @@ from companion.notifications import AppAlerts, ToastWatcher, app_name, toast_tit
 from companion.state import BridgeState, IdleDecider  # noqa: E402
 from companion.tasks import TaskBoard  # noqa: E402
 from companion.watchers import ResolveWatcher  # noqa: E402
+from companion import weather as wxmod  # noqa: E402
+from companion.device_settings import filter_settable  # noqa: E402
 
 
 class ConfigTests(unittest.TestCase):
@@ -459,6 +461,101 @@ class ProgressSourceTests(unittest.TestCase):
         watch.step()
         self.assertEqual(board.view()[0]["state"], "done")
         self.assertEqual(len(done), 1)
+
+
+def _forecast(code=61, is_day=1, now="2026-11-28T13:15"):
+    """Antwort im Format von api.open-meteo.com/v1/forecast (gekürzt auf 2 Tage Stunden, 7 Tage)."""
+    times = [f"2026-11-{28 + d}T{h:02d}:00" for d in range(2) for h in range(24)]
+    days = [f"2026-11-{28 + i:02d}" if i < 3 else f"2026-12-{i - 2:02d}" for i in range(7)]
+    return {
+        "current": {"time": now, "temperature_2m": 5.24, "apparent_temperature": 2.0, "relative_humidity_2m": 81,
+                    "is_day": is_day, "weather_code": code, "wind_speed_10m": 23.6, "wind_direction_10m": 250,
+                    "precipitation": 0.3, "cloud_cover": 100},
+        "hourly": {"time": times, "temperature_2m": [float(i % 24) for i in range(48)],
+                   "weather_code": [code] * 48, "precipitation_probability": [40] * 48,
+                   "is_day": [1 if 8 <= i % 24 < 16 else 0 for i in range(48)]},
+        "daily": {"time": days, "weather_code": [code, 3, 0, 71, 95, 45, 2],
+                  "temperature_2m_max": [9.1, 8, 7, 1, 12, 4, 6], "temperature_2m_min": [3.1, 2, 0, -4, 6, -1, 1],
+                  "precipitation_probability_max": [70, 10, 0, 80, 90, 5, 20],
+                  "sunrise": [d + "T07:52" for d in days], "sunset": [d + "T16:06" for d in days],
+                  "uv_index_max": [1.2] * 7},
+    }
+
+
+class WeatherTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        self._orig = wxmod._get_json
+        self.calls = []
+
+    def tearDown(self):
+        wxmod._get_json = self._orig
+
+    def _fake(self, url, params=None, timeout=12.0):
+        self.calls.append((url, dict(params or {})))
+        if url == wxmod.GEOCODE_URL:
+            return {"results": [{"name": "Köln", "latitude": 50.94, "longitude": 6.96}]}
+        if url == wxmod.FORECAST_URL:
+            return _forecast()
+        if "ipapi.co" in url:
+            raise OSError("rate limited")
+        return {"status": "success", "city": "Leipzig", "lat": 51.34, "lon": 12.37}
+
+    def test_build_view(self):
+        v = wxmod.build_view(_forecast(), "Köln", 1000.0)
+        self.assertEqual(v["text"], "Leichter Regen")
+        self.assertEqual(v["t"], 5.2)
+        self.assertEqual(v["wdir"], "W")
+        self.assertEqual((v["sr"], v["ss"], v["srm"], v["ssm"]), ("07:52", "16:06", 472, 966))
+        self.assertEqual(len(v["hours"]), 24)
+        self.assertEqual(v["hours"][0][0], "Jetzt")      # beginnt mit der laufenden Stunde
+        self.assertEqual(v["hours"][0][1], 13.0)
+        self.assertEqual(v["hours"][1][0], "14")
+        self.assertEqual([d[0] for d in v["days"]], ["Heute", "So", "Mo", "Di", "Mi", "Do", "Fr"])
+        self.assertEqual(v["days"][3][1:], [1.0, -4.0, 71, 80])
+        self.assertEqual(wxmod.build_view(_forecast(code=0, is_day=0), "x", 0)["text"], "Sternenklar")
+        self.assertEqual(wxmod.wmo_text(None), "–")
+
+    def test_fetch_with_city_and_frame_revision(self):
+        wxmod._get_json = self._fake
+        self.store.update({"weather": {"city": "Köln, DE"}})
+        w = wxmod.Weather(self.store)
+        w.fetch()
+        geo = [p for u, p in self.calls if u == wxmod.GEOCODE_URL][0]
+        self.assertEqual((geo["name"], geo["countryCode"]), ("Köln", "DE"))
+        self.assertEqual(w.view()["place"], "Köln")
+        state = BridgeState(self.store, _FakeMetrics(), _FakeClaude(), HookTracker(self.store), TaskBoard(), weather=w)
+        frame, _ = state.build_frame(None, None)
+        self.assertEqual(frame["wx"]["place"], "Köln")
+        self.assertEqual(frame["wxr"], w.rev)
+        frame, _ = state.build_frame(None, w.rev)           # Handy kennt die Revision: nicht nochmal schicken
+        self.assertNotIn("wx", frame)
+        w.fetch()
+        frame, _ = state.build_frame(None, frame["wxr"])    # neue Daten -> wieder dabei
+        self.assertIn("wx", frame)
+        self.store.update({"weather": {"enabled": False}})
+        self.assertIsNone(w.view())
+        self.assertFalse(self.store.device_config()["weather"]["enabled"])
+
+    def test_ip_location_fallback(self):
+        wxmod._get_json = self._fake
+        name, lat, lon = wxmod.ip_location()
+        self.assertEqual((name, lat, lon), ("Leipzig", 51.34, 12.37))
+
+    def test_city_only_in_web_ui(self):
+        clean = filter_settable({"weather": {"enabled": False, "city": "Berlin", "anim": False}})
+        self.assertEqual(clean, {"weather": {"enabled": False, "anim": False}})
+
+
+class _FakeMetrics:
+    def snapshot(self):
+        return {"cpu": 5.0, "ram": 40.0, "gpu": None, "down": 0, "up": 0}
+
+
+class _FakeClaude:
+    def view(self):
+        return None
 
 
 if __name__ == "__main__":

@@ -34,6 +34,92 @@ final class Frame {
     int cfgRev = -1;
     Config cfg;         // nur bei geänderter Revision
 
+    int wxRev = -1;     // wxr – aktuelle Wetter-Revision der Bridge
+    boolean hasWx;      // wx war in diesem Frame dabei (nur bei geänderter Revision)
+    Weather wx;         // null = kein Wetter (aus oder noch nicht geladen)
+
+    /** Wetter von Open-Meteo, aufbereitet von bridge/companion/weather.py. */
+    static final class Weather {
+        String place = "", text = "", sr = "", ss = "", wdir = "";
+        float t = Float.NaN, feel = Float.NaN, hi = Float.NaN, lo = Float.NaN;
+        float wind = Float.NaN, uv = Float.NaN, precip = Float.NaN;
+        int code = -1, hum = -1, cloud = -1, srm = -1, ssm = -1, wdeg = -1;
+        boolean day = true;
+        long at;            // Epoch-ms des Abrufs
+        // Stunden ab jetzt
+        String[] hLabel = new String[0];
+        float[] hTemp = new float[0];
+        int[] hCode = new int[0], hPop = new int[0];
+        boolean[] hDay = new boolean[0];
+        // Tage ab heute
+        String[] dLabel = new String[0];
+        float[] dMax = new float[0], dMin = new float[0];
+        int[] dCode = new int[0], dPop = new int[0];
+        /** Zähler, damit die Szene erkennt, dass neue Daten da sind (Pfade/Verläufe neu bauen). */
+        int serial;
+
+        static Weather parse(JSONObject o) {
+            Weather w = new Weather();
+            w.place = str(o, "place");
+            w.text = str(o, "text");
+            w.sr = str(o, "sr");
+            w.ss = str(o, "ss");
+            w.wdir = str(o, "wdir");
+            w.t = num(o, "t");
+            w.feel = num(o, "feel");
+            w.hi = num(o, "hi");
+            w.lo = num(o, "lo");
+            w.wind = num(o, "wind");
+            w.uv = num(o, "uv");
+            w.precip = num(o, "pr");
+            w.code = o.isNull("code") ? -1 : o.optInt("code", -1);
+            w.hum = o.isNull("hum") ? -1 : o.optInt("hum", -1);
+            w.cloud = o.isNull("cc") ? -1 : o.optInt("cc", -1);
+            w.srm = o.isNull("srm") ? -1 : o.optInt("srm", -1);
+            w.ssm = o.isNull("ssm") ? -1 : o.optInt("ssm", -1);
+            w.wdeg = o.isNull("wdeg") ? -1 : o.optInt("wdeg", -1);
+            w.day = o.optInt("day", 1) != 0;
+            w.at = o.optLong("at", 0);
+            JSONArray hs = o.optJSONArray("hours");
+            if (hs != null) {
+                int n = hs.length();
+                w.hLabel = new String[n];
+                w.hTemp = new float[n];
+                w.hCode = new int[n];
+                w.hPop = new int[n];
+                w.hDay = new boolean[n];
+                for (int i = 0; i < n; i++) {
+                    JSONArray h = hs.optJSONArray(i);
+                    if (h == null) h = new JSONArray();
+                    w.hLabel[i] = h.optString(0, "");
+                    w.hTemp[i] = h.isNull(1) ? Float.NaN : (float) h.optDouble(1, Double.NaN);
+                    w.hCode[i] = h.isNull(2) ? -1 : h.optInt(2, -1);
+                    w.hPop[i] = h.isNull(3) ? -1 : h.optInt(3, -1);
+                    w.hDay[i] = h.optInt(4, 1) != 0;
+                }
+            }
+            JSONArray ds = o.optJSONArray("days");
+            if (ds != null) {
+                int n = ds.length();
+                w.dLabel = new String[n];
+                w.dMax = new float[n];
+                w.dMin = new float[n];
+                w.dCode = new int[n];
+                w.dPop = new int[n];
+                for (int i = 0; i < n; i++) {
+                    JSONArray d = ds.optJSONArray(i);
+                    if (d == null) d = new JSONArray();
+                    w.dLabel[i] = d.optString(0, "");
+                    w.dMax[i] = d.isNull(1) ? Float.NaN : (float) d.optDouble(1, Double.NaN);
+                    w.dMin[i] = d.isNull(2) ? Float.NaN : (float) d.optDouble(2, Double.NaN);
+                    w.dCode[i] = d.isNull(3) ? -1 : d.optInt(3, -1);
+                    w.dPop[i] = d.isNull(4) ? -1 : d.optInt(4, -1);
+                }
+            }
+            return w;
+        }
+    }
+
     static final class Task {
         String id = "", label = "", state = "running", detail = "";
         float progress = Float.NaN;   // NaN = unbestimmt
@@ -173,6 +259,12 @@ final class Frame {
         f.cfgRev = o.optInt("cfg_rev", -1);
         JSONObject cfg = o.optJSONObject("cfg");
         if (cfg != null) f.cfg = Config.parse(cfg);
+        f.wxRev = o.optInt("wxr", -1);
+        if (o.has("wx")) {
+            f.hasWx = true;
+            JSONObject wx = o.optJSONObject("wx");
+            if (wx != null) f.wx = Weather.parse(wx);
+        }
         return f;
     }
 
