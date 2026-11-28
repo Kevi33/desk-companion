@@ -389,11 +389,14 @@ werden dabei gekürzt. Im Web-UI unter „Ausrichtung“ lässt sich Auto/Quer/H
 **Seite „Dieses Handy“:** Akku (Stand, Laden/Quelle), CPU-Last und -Takt, RAM, interner Speicher, Akkutemperatur und
 -spannung, Laufzeit, Verbindung zur Bridge, App-Version/FPS – alles vom Xperia selbst, ohne Root.
 
-**Seite „Einstellungen“:** Farbpalette, Idle-Animation, Helligkeit, Lautstärke, Hinweiston, Ansicht
-(Automatisch/Immer Werte/Immer Animation), Ausrichtung, Uhr, Nachtmodus und Windows-Mitteilungen. Tippen schaltet
-weiter, bei Zahlen links „−“, rechts „+“. Die Änderung geht an die Bridge (`type: "set"`), wird dort wie im Web-UI
-geprüft und gespeichert und steht damit auch sofort im Browser. Erlaubt sind nur diese Schlüssel
-(`DEVICE_SETTABLE` in `bridge/companion/state.py`); ohne PC-Verbindung sind die Kacheln gesperrt.
+**Seite „Einstellungen“:** fast alles aus dem Web-UI als scrollbare, gruppierte Liste (Darstellung, Animation, Töne,
+Alarme & Mitteilungen, Nachtmodus, angezeigte Werte, Automatik, Display & Strom, LED-Leiste, Claude). Schalter
+schalten beim Antippen um; Zahlen und Uhrzeiten haben „−“/„+“ (gedrückt halten wiederholt); was mehrere Möglichkeiten
+hat (Palette mit Farbvorschau, Idle-Animation, Lange drücken, Claude-Alarm bei … usw.), öffnet eine Auswahlliste.
+Welche Einstellungen es gibt, schickt die Bridge mit (`bridge/companion/device_settings.py`) – neue Einträge braucht
+es nur dort. Änderungen gehen gesammelt als `type: "set"` an die Bridge, werden wie im Web-UI geprüft und gespeichert
+und stehen sofort auch im Browser. Nicht am Handy: eigene Palettenfarben, Ignorierliste, Claude-Ordner, adb und
+Server (Texteingaben bzw. Gefahr, sich die Verbindung abzuschneiden). Ohne PC-Verbindung ist die Liste gesperrt.
 
 Nach einer Minute ohne Berührung und bei jedem neuen Alarm springt das Display zurück auf die PC-Seite.
 

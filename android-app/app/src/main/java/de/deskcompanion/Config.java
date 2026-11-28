@@ -61,13 +61,9 @@ final class Config {
     // Touch
     String longPress = "none";
 
-    // nur für die Einstellungsseite am Handy
-    boolean nightEnabled;
-    String idleMode = "auto";       // auto | active | idle
-    boolean apps = true;            // Windows-Mitteilungen
-    String[] paletteIds = {"terracotta_ice", "cyberpunk_neon", "emerald_matrix", "amber_mono"};
-    String[] paletteNames = {"Terracotta & Ice", "Cyberpunk Neon", "Emerald Matrix", "Amber Monochrome"};
-    boolean uiKnown;                // Bridge kennt Einstellungen vom Handy
+    // Einstellungsseite am Handy: Einträge und Werte kommen fertig von der Bridge (device_settings.py)
+    JSONArray uiItems;
+    JSONObject uiValues;
 
     static Config parse(JSONObject o) {
         Config c = new Config();
@@ -145,21 +141,8 @@ final class Config {
         if (t != null) c.longPress = t.optString("long_press", "none");
         JSONObject ui = o.optJSONObject("ui");
         if (ui != null) {
-            c.uiKnown = true;
-            c.nightEnabled = ui.optBoolean("night", false);
-            c.idleMode = ui.optString("idle_mode", "auto");
-            c.apps = ui.optBoolean("apps", true);
-            JSONArray pl = ui.optJSONArray("palettes");
-            if (pl != null && pl.length() > 0) {
-                String[] ids = new String[pl.length()], names = new String[pl.length()];
-                for (int i = 0; i < ids.length; i++) {
-                    JSONArray e = pl.optJSONArray(i);
-                    ids[i] = e != null ? e.optString(0, "") : "";
-                    names[i] = e != null ? e.optString(1, ids[i]) : ids[i];
-                }
-                c.paletteIds = ids;
-                c.paletteNames = names;
-            }
+            c.uiItems = ui.optJSONArray("items");
+            c.uiValues = ui.optJSONObject("v");
         }
         return c;
     }

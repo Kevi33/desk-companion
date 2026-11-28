@@ -13,6 +13,7 @@ from datetime import datetime
 
 from . import PROTOCOL_VERSION, __version__, focus, keys
 from .config import night_active
+from .device_settings import filter_settable
 
 log = logging.getLogger("companion.state")
 
@@ -246,32 +247,11 @@ class BridgeState:
             return self._device_set(msg.get("cfg"))
         return {"ok": True}
 
-    # Einstellungen, die das Handy auf seiner Einstellungsseite ändern darf (Rest nur übers Web-UI).
-    DEVICE_SETTABLE = {
-        "palette": None,
-        "animation": ("idle",),
-        "display": ("brightness", "orientation", "clock"),
-        "claude": ("volume", "alert_chime"),
-        "idle": ("mode",),
-        "night": ("enabled",),
-        "alerts": ("apps",),
-    }
-
     def _device_set(self, partial) -> dict:
-        """Teilupdate vom Handy: nur erlaubte Schlüssel, Prüfung wie beim Web-UI."""
+        """Teilupdate vom Handy: nur Pfade aus device_settings.SETTABLE, Prüfung wie beim Web-UI."""
         if not isinstance(partial, dict):
             return {"ok": False, "error": "kein Objekt"}
-        clean: dict = {}
-        for sec, val in partial.items():
-            if sec not in self.DEVICE_SETTABLE:
-                continue
-            keys = self.DEVICE_SETTABLE[sec]
-            if keys is None:
-                clean[sec] = val
-            elif isinstance(val, dict):
-                sub = {k: v for k, v in val.items() if k in keys}
-                if sub:
-                    clean[sec] = sub
+        clean = filter_settable(partial)
         if not clean:
             return {"ok": False, "error": "nichts Erlaubtes"}
         changed, errors = self.config.update(clean)

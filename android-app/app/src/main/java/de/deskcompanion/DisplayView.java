@@ -50,7 +50,7 @@ final class DisplayView extends View {
     final ActiveScene active = new ActiveScene();
     final ShowScene show = new ShowScene();
     final PhoneScene phone;
-    final SettingsScene settings = new SettingsScene();
+    final SettingsScene settings;
 
     // Wisch-Seiten: 0 = PC (Werte/Animation), 1 = dieses Handy, 2 = Einstellungen – im Kreis
     private static final int PAGES = 3;
@@ -130,6 +130,12 @@ final class DisplayView extends View {
         super(ctx);
         this.host = host;
         phone = new PhoneScene(ctx.getApplicationContext());
+        settings = new SettingsScene(this, new SettingsScene.Sender() {
+            @Override
+            public void send(String json) {
+                DisplayView.this.host.onSetting(json);
+            }
+        });
         setKeepScreenOn(false);
         setFocusable(true);
         caption.setTextAlign(Paint.Align.CENTER);
@@ -180,9 +186,14 @@ final class DisplayView extends View {
     }
 
     private void goHome() {
-        page = 0;
+        setPage(0);
         slide = slideTarget = 0f;
         paging = false;
+    }
+
+    private void setPage(int p) {
+        if (page == 2 && p != 2) settings.reset();   // Auswahl schließen, Offenes senden
+        page = p;
     }
 
     private boolean connected() {
@@ -419,8 +430,8 @@ final class DisplayView extends View {
         if (slide == slideTarget) return;
         slide += (slideTarget - slide) * Math.min(1f, dt * 14f);
         if (Math.abs(slideTarget - slide) < 0.8f) {
-            if (slideTarget <= -dw + 1f) page = (page + 1) % PAGES;
-            else if (slideTarget >= dw - 1f) page = (page + PAGES - 1) % PAGES;
+            if (slideTarget <= -dw + 1f) setPage((page + 1) % PAGES);
+            else if (slideTarget >= dw - 1f) setPage((page + PAGES - 1) % PAGES);
             slide = slideTarget = 0f;
             pageTouchedAt = SystemClock.uptimeMillis();
         }
@@ -582,8 +593,8 @@ final class DisplayView extends View {
                 rotating = false;
                 paging = false;
                 if (slide != 0f && !paging) {   // Einrasten läuft noch: sofort abschließen
-                    if (slideTarget <= -dw + 1f) page = (page + 1) % PAGES;
-                    else if (slideTarget >= dw - 1f) page = (page + PAGES - 1) % PAGES;
+                    if (slideTarget <= -dw + 1f) setPage((page + 1) % PAGES);
+                    else if (slideTarget >= dw - 1f) setPage((page + PAGES - 1) % PAGES);
                     slide = slideTarget = 0f;
                 }
                 downAt = SystemClock.uptimeMillis();
@@ -593,6 +604,7 @@ final class DisplayView extends View {
                 fromTop = e.getY() < 40f * getResources().getDisplayMetrics().density;   // echter oberer Rand
                 postDelayed(longPress, 750);
                 if (inCorner) postDelayed(escape, 3000);
+                if (page == 2 && slide == 0f) settings.down(x, y);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (fromTop) {
@@ -604,10 +616,16 @@ final class DisplayView extends View {
                     }
                     return true;
                 }
+                if (page == 2 && slide == 0f && !paging && settings.move(x, y)) {
+                    cancelPress();           // Einstellungen scrollen / Auswahlliste / −/+ halten
+                    wake();
+                    return true;
+                }
                 if (!rotating && !paging && !canRotate() && Math.abs(x - downX) > 22f
                         && Math.abs(x - downX) > Math.abs(y - downY) * 1.4f) {
                     paging = true;           // waagerecht gewischt: Seite wechseln
                     cancelPress();
+                    if (page == 2) settings.cancel();
                 }
                 if (paging) {
                     slide = slideTarget = Math.max(-dw, Math.min(dw, x - downX));
@@ -643,19 +661,19 @@ final class DisplayView extends View {
                     show.release();
                     return true;
                 }
+                if (page == 2 && slide == 0f) {
+                    settings.up(x, y);       // Tippen, Scroll-Ende, −/+ loslassen, Auswahlliste
+                    if (Math.hypot(x - downX, y - downY) < 14f) ripple(x, y, 30f);
+                    return true;
+                }
                 if (!longFired && SystemClock.uptimeMillis() - downAt < 600 && Math.hypot(x - downX, y - downY) < 40f) {
                     ripple(x, y, 40f);
-                    if (slide != 0f) return true;
-                    if (page == 2) {
-                        String json = settings.tap(x, y, connected());
-                        if (json != null) host.onSetting(json);
-                    } else if (page == 0) {
-                        host.onTap();
-                    }
+                    if (slide == 0f && page == 0) host.onTap();
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 cancelPress();
+                settings.cancel();
                 if (paging) {
                     paging = false;
                     slideTarget = 0f;

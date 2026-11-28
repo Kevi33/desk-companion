@@ -285,7 +285,8 @@ class AlertFocusTests(unittest.TestCase):
         state = BridgeState(self.store, None, None, self.hooks, None)
         rev = self.store.rev
         r = state.handle_device({"type": "set", "id": "x", "cfg": {
-            "display": {"clock": "12h", "sleep_timeout_s": 300},   # sleep_timeout_s ist am Handy nicht erlaubt
+            "display": {"clock": "12h"},
+            "alerts": {"apps_ignore": ["x"]},                      # Ignorierliste ist am Handy nicht erlaubt
             "palette": "amber_mono",
             "server": {"port": 9999},
         }}, "push", "d")
@@ -293,11 +294,28 @@ class AlertFocusTests(unittest.TestCase):
         cfg = self.store.get()
         self.assertEqual(cfg["display"]["clock"], "12h")
         self.assertEqual(cfg["palette"], "amber_mono")
-        self.assertEqual(cfg["display"]["sleep_timeout_s"], DEFAULT_CONFIG["display"]["sleep_timeout_s"])
+        self.assertEqual(cfg["alerts"]["apps_ignore"], DEFAULT_CONFIG["alerts"]["apps_ignore"])
         self.assertEqual(cfg["server"]["port"], DEFAULT_CONFIG["server"]["port"])
         self.assertGreater(self.store.rev, rev)
         ui = self.store.device_config()["ui"]
-        self.assertIn(["amber_mono", "Amber Monochrome"], ui["palettes"])
+        pal = next(i for i in ui["items"] if i.get("p") == "palette")
+        self.assertIn("amber_mono", [o[0] for o in pal["o"]])
+        self.assertEqual(ui["v"]["display.clock"], "12h")
+        self.assertEqual(ui["v"]["palette"], "amber_mono")
+        # jeder Eintrag am Handy hat einen Wert und ist auch wirklich setzbar
+        for it in ui["items"]:
+            if "p" in it:
+                self.assertIn(it["p"], ui["v"])
+                self.assertIsNotNone(ui["v"][it["p"]], it["p"])
+        # Mehrfachauswahl und Uhrzeit
+        r = state.handle_device({"type": "set", "id": "x", "cfg": {
+            "claude": {"alert_on": ["permission"]}, "night": {"start": "22:15"}}}, "push", "d")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.store.get()["claude"]["alert_on"], ["permission"])
+        self.assertEqual(self.store.get()["night"]["start"], "22:15")
+        # adb/Server bleiben tabu
+        state.handle_device({"type": "set", "id": "x", "cfg": {"adb": {"enabled": False}}}, "push", "d")
+        self.assertTrue(self.store.get()["adb"]["enabled"])
         # ungültige Werte werden wie beim Web-UI abgelehnt
         r = state.handle_device({"type": "set", "id": "x", "cfg": {"display": {"clock": "99h"}}}, "push", "d")
         self.assertFalse(r["ok"])

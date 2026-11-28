@@ -356,6 +356,11 @@ def night_active(cfg: dict, minute_of_day: int) -> bool:
     return minute_of_day >= start or minute_of_day < end
 
 
+def _device_ui(data: dict) -> dict:
+    from .device_settings import device_ui   # spät importieren: device_settings importiert dieses Modul
+    return device_ui(data)
+
+
 class ConfigStore:
     """Thread-sichere Konfiguration mit Revisionszähler und Datei-Persistenz."""
 
@@ -492,12 +497,6 @@ class ConfigStore:
                 "volume": d["claude"]["volume"],
             },
             "touch": dict(d["touch"]),
-            # Werte für die Einstellungsseite am Handy (siehe state.DEVICE_SETTABLE)
-            "ui": {
-                "night": d["night"]["enabled"],
-                "idle_mode": d["idle"]["mode"],
-                "apps": d["alerts"]["apps"],
-                "palettes": [[pid, p["name"]] for pid, p in PALETTES.items()]
-                + ([["custom", "Eigene Farben"]] if d.get("palette") == "custom" else []),
-            },
+            # Einstellungsseite am Handy: Einträge + aktuelle Werte (siehe device_settings.py)
+            "ui": _device_ui(d),
         }
