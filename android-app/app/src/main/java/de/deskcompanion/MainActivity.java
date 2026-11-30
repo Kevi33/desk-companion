@@ -35,6 +35,22 @@ public final class MainActivity extends Activity {
         setContentView(view);
         hideSystemUi();
         ctl.attach(this, view);
+        checkRescue(getIntent());
+    }
+
+    /** singleTask: ein erneuter Start (z. B. aus der Notausgang-Benachrichtigung) landet hier. */
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        checkRescue(intent);
+    }
+
+    private void checkRescue(android.content.Intent i) {
+        if (i != null && i.getBooleanExtra(Rescue.EXTRA, false)) {
+            i.removeExtra(Rescue.EXTRA);   // nicht bei jeder Neuerstellung wiederholen
+            ctl.rescue();
+        }
     }
 
     @Override

@@ -94,6 +94,23 @@ final class Controller implements Link.Sink, DisplayView.Host {
             // nur Komfort
         }
         main.post(tick);
+        Rescue.showNotification(app);
+    }
+
+    /**
+     * Über die Benachrichtigung zurückgeholt: kurz warten, bis die vorher vorne liegende App im Hintergrund ist,
+     * dann alle Hintergrund-Apps beenden.
+     */
+    void rescue() {
+        Log.i(TAG, "Notausgang: zurück zur App, Hintergrund-Apps schließen");
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                int n = Rescue.killBackground(app);
+                android.widget.Toast.makeText(app, n > 0 ? n + " Hintergrund-Apps geschlossen" : "Zurück in Desk Companion",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }, 1500);
     }
 
     // ------------------------------------------------------------ Activity
