@@ -68,6 +68,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
     private boolean lastNight;
     private int batLevel = -1, plugType;
     private float batTemp = Float.NaN;
+    private long rescueShownAt;
     private PowerManager.WakeLock wakeLock;
     private KeyguardManager.KeyguardLock keyguardLock;
 
@@ -107,6 +108,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
             @Override
             public void run() {
                 int n = Rescue.killBackground(app);
+                Rescue.showNotification(app);
                 android.widget.Toast.makeText(app, n > 0 ? n + " Hintergrund-Apps geschlossen" : "Zurück in Desk Companion",
                         android.widget.Toast.LENGTH_SHORT).show();
             }
@@ -312,6 +314,13 @@ final class Controller implements Link.Sink, DisplayView.Host {
                 view.phone.transport = link.transport;
                 view.phone.lastFrameAt = lastFrameAt;
             }
+            // Notausgang-Benachrichtigung alle 30 s neu setzen: das System räumt sie sonst gelegentlich weg
+            // (z. B. nach dem Beenden der Hintergrund-Apps). notify() mit gleicher ID ist still und billig.
+            long now = SystemClock.elapsedRealtime();
+            if (now - rescueShownAt > 30000) {
+                rescueShownAt = now;
+                Rescue.showNotification(app);
+            }
             main.postDelayed(this, TICK_MS);
         }
     };
@@ -503,6 +512,8 @@ final class Controller implements Link.Sink, DisplayView.Host {
     @Override
     public void onPullDown() {
         Log.i(TAG, "Statusleiste öffnen");
+        Rescue.showNotification(app);   // sicherstellen, dass der Notausgang in der Leiste steht
+        rescueShownAt = SystemClock.elapsedRealtime();
         if (activity != null) activity.pullDownStatusBar();
     }
 
