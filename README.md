@@ -587,3 +587,9 @@ Created on first start, written by the web UI and reloaded automatically when ed
   recomputation) and the cutout positions in the case (measured from Sony renderings → calibration plate; the USB
   position is not exactly known, so the chin is open all around). The Claude query is tested against the known response
   formats.
+
+---
+
+## License
+
+[MIT](LICENSE) – use, change and share it freely, as long as the copyright notice stays included.

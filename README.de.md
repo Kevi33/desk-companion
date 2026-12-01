@@ -582,3 +582,9 @@ Wird beim ersten Start angelegt, vom Web-UI geschrieben und bei Handänderungen 
   statt Neuberechnung) und die Ausschnittpositionen im Gehäuse (aus Sony-Renderings vermessen, → Kalibrierblende; die
   USB-Position ist nicht genau bekannt, das Kinn ist darum überall frei). Die Claude-Abfrage ist gegen die bekannten
   Antwortformate getestet.
+
+---
+
+## Lizenz
+
+[MIT](LICENSE) – frei verwendbar, veränderbar und weitergebbar, solange der Copyright-Hinweis erhalten bleibt.
