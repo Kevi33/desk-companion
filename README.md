@@ -384,6 +384,7 @@ werden dabei gekürzt. Im Web-UI unter „Ausrichtung“ lässt sich Auto/Quer/H
 | Lange drücken | bei Alarm: verwerfen – sonst konfigurierbar: nichts, Ansicht 10 min umschalten, Leertaste (Claude-Sprachmodus), Shift+Tab, Enter, Esc, Medientasten |
 | 3 s oben links | Android-Einstellungen (Notausgang) |
 | vom oberen Rand nach unten wischen | Statusleiste/Benachrichtigungen aufklappen (danach wieder Vollbild) |
+| Benachrichtigung „Desk Companion – zurück zur App“ | Notausgang, falls sich eine andere App davorschiebt (Absturzmeldung, Play-Store-Bericht, Einstellungen): holt die App nach vorn und beendet alle Hintergrund-Apps. Die Benachrichtigung ist dauerhaft und lässt sich nicht wegwischen; Leiste von oben herunterziehen und antippen |
 | waagerecht wischen | Seiten im Kreis: PC-Werte → **Wetter** → **Dieses Handy** → **Einstellungen** → PC-Werte (in beide Richtungen; nicht während Kugel/Formen gedreht werden) |
 
 **Seite „Wetter“:** animierter Himmel passend zum Wetter und zur Tageszeit – Sonne mit Strahlen und Mond in seiner
