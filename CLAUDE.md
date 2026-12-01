@@ -20,7 +20,7 @@
   in `app/build.gradle` hochzählen und die APK als `dist/desk-companion-<version>-debug.apk` ablegen
   (alte APK aus `dist/` entfernen; `handy_einrichten.py` nimmt die neueste).
 - `bridge/`: Python-Bridge am PC, spricht über adb mit dem Handy. adb liegt unter
-  `C:\Users\meist\AppData\Local\Android\Sdk\platform-tools\adb.exe` (in Git-Bash `MSYS_NO_PATHCONV=1`
+  `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (in Git-Bash `MSYS_NO_PATHCONV=1`
   setzen, sonst werden Pfade wie `/sdcard` umgebogen). Das Handy kennt `input keyevent`, aber kein `input tap`.
 - `enclosure/`: Gehäuse in OpenSCAD (`quelle/xperia_u_case.scad`, OpenSCAD 2021.01). STLs über
   `quelle/export_stl.sh` bzw. `.bat` neu erzeugen; OpenSCAD mit `-D part="..."` per Bash aufrufen,
