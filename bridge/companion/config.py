@@ -142,7 +142,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "sources": [],             # Ausgabegeräte (Namen); leer = Standardgerät + gleichnamige (z. B. A50 Game/Voice)
         "mic": False,              # Mikrofon dazumischen
         "mic_device": "",          # Mikrofon (Name); leer = Windows-Standard (z. B. Voicemod)
-        "output": "",              # Abspielgerät; leer = Windows-Standard
+        "output": "",              # Abspielgerät zum Mithören; leer = Windows-Standard
+        "to_mic": True,            # Soundboard zusätzlich ins Mikrofon spielen (Voicemod „Dummy Output“)
+        "mic_inject": "",          # Gerät dafür; leer = automatisch (Voicemod)
         "volume": 100,             # Lautstärke beim Abspielen (%)
         "dir": "",                 # Sound-Ordner; leer = Musik\Desk Companion Sounds
     },
@@ -257,6 +259,8 @@ SCHEMA: dict[str, Any] = {
         "mic": BOOL,
         "mic_device": TEXT,
         "output": TEXT,
+        "to_mic": BOOL,
+        "mic_inject": TEXT,
         "volume": _num(0, 100, True),
         "dir": TEXT,
     },

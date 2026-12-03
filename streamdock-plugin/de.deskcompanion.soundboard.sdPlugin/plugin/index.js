@@ -159,7 +159,8 @@ function orderedEmptySlots() {
       if ((A.device || "") !== (B.device || "")) return (A.device || "") < (B.device || "") ? -1 : 1;
       const ar = (A.coords && A.coords.row) || 0, br = (B.coords && B.coords.row) || 0;
       if (ar !== br) return ar - br;
-      return ((A.coords && A.coords.column) || 0) - ((B.coords && B.coords.column) || 0);
+      // Die Ajazz-Software zählt die Spalten von rechts – deshalb absteigend, damit links zuerst gefüllt wird
+      return ((B.coords && B.coords.column) || 0) - ((A.coords && A.coords.column) || 0);
     });
 }
 

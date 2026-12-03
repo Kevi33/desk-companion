@@ -116,7 +116,10 @@ STATIC_ITEMS: list[dict] = [
     _n("clips.seconds", "Länge der Aufnahme", 5, 60, 5, "s"),
     _b("clips.mic", "Mikrofon mitschneiden"),
     {"p": "clips.mic_device", "l": "Mikrofon", "k": "enum", "o": [], "dyn": "mics", "d": ["clips.mic", True]},
-    {"p": "clips.output", "l": "Abspielen über", "k": "enum", "o": [], "dyn": "speakers"},
+    {"p": "clips.output", "l": "Mithören über", "k": "enum", "o": [], "dyn": "speakers"},
+    _b("clips.to_mic", "Soundboard ins Mikrofon (Voicemod)"),
+    {"p": "clips.mic_inject", "l": "Mikrofon-Eingang", "k": "enum", "o": [], "dyn": "inject",
+     "d": ["clips.to_mic", True]},
     _n("clips.volume", "Lautstärke Soundboard", 0, 100, 5, "pct100"),
 
     _g("Nacht", "Dunkler und leiser zu festen Zeiten"),
@@ -180,9 +183,14 @@ def device_ui(data: dict) -> dict:
         elif it.get("dyn"):
             # Geräteliste (Mikrofone/Ausgabegeräte); "" = Windows-Standard mit aktuellem Namen
             kind = it["dyn"]
-            default = (DEVICES.get("default_mic" if kind == "mics" else "default_speaker") or [""])[0]
-            opts = [["", "Windows-Standard" + (f" ({default})" if default else "")]]
-            opts += [[n, n] for n in DEVICES.get(kind, [])]
+            if kind == "inject":   # Ausgabegerät, das im Mikrofon landet
+                auto = next((n for n in DEVICES.get("speakers", []) if "voicemod" in n.lower()), "")
+                opts = [["", "Automatisch" + (f" ({auto})" if auto else " – Voicemod nicht gefunden")]]
+                opts += [[n, n] for n in DEVICES.get("speakers", [])]
+            else:
+                default = (DEVICES.get("default_mic" if kind == "mics" else "default_speaker") or [""])[0]
+                opts = [["", "Windows-Standard" + (f" ({default})" if default else "")]]
+                opts += [[n, n] for n in DEVICES.get(kind, [])]
             cur = _get(data, it["p"]) or ""
             if cur and cur not in [o[0] for o in opts]:
                 opts.append([cur, cur + " (nicht gefunden)"])

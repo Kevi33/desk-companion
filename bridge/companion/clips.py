@@ -286,7 +286,8 @@ class _Player:
         try:
             spk = self._speaker()
             block = SR // 20
-            with spk.player(samplerate=SR, channels=CH, blocksize=1024) as pl:
+            # 100 ms Puffer: mit 21 ms gab es unter CPU-Last Aussetzer (Knackser)
+            with spk.player(samplerate=SR, channels=CH, blocksize=SR // 10) as pl:
                 data = self.audio * self.volume
                 while self.pos < len(data) and not self.stop_ev.is_set():
                     pl.play(data[self.pos:self.pos + block])
@@ -317,7 +318,7 @@ class Soundboard:
         self.config = config
         self._lock = threading.Lock()
         self._sounds: list[dict] = []
-        self._player: _Player | None = None
+        self._players: list[_Player] = []
         self._playing_id: str | None = None
         self.rev = 0
         self._load()
@@ -381,8 +382,9 @@ class Soundboard:
     def list(self) -> list[dict]:
         with self._lock:
             out = [dict(s) for s in self._sounds]
+        playing = self._is_playing()
         for s in out:
-            s["playing"] = s["id"] == self._playing_id and self._player is not None and not self._player.done
+            s["playing"] = playing and s["id"] == self._playing_id
         return out
 
     def claim(self, slot: str) -> dict | None:
@@ -422,9 +424,9 @@ class Soundboard:
         with self._lock:
             for i, s in enumerate(self._sounds):
                 if s["id"] == sid:
-                    p = self._player
-                    if p is not None and self._playing_id == sid:
-                        p.stop()
+                    if self._playing_id == sid:
+                        for p in self._players:
+                            p.stop()
                     try:
                         trash = os.path.join(self.dir, "Papierkorb")
                         os.makedirs(trash, exist_ok=True)
@@ -444,9 +446,9 @@ class Soundboard:
         s = self.get(sid)
         if s is None:
             return {"ok": False, "error": "Sound unbekannt"}
-        p = self._player
-        if p is not None and not p.done:
-            p.stop()
+        if self._is_playing():
+            for p in self._players:
+                p.stop()
             if self._playing_id == sid:
                 self._playing_id = None
                 return {"ok": True, "playing": False}
@@ -456,9 +458,28 @@ class Soundboard:
             log.warning("Sound %s nicht lesbar: %s", s["file"], exc)
             return {"ok": False, "error": "Datei nicht lesbar"}
         c = self.config.section("clips")
+        vol = max(0.0, min(1.0, c.get("volume", 100) / 100))
         self._playing_id = sid
-        self._player = _Player(audio, c.get("output", ""), max(0.0, min(1.0, c.get("volume", 100) / 100)))
-        return {"ok": True, "playing": True}
+        self._players = [_Player(audio, c.get("output", ""), vol)]       # zum Mithören (Headset)
+        inject = self.mic_inject_device()
+        monitor = c.get("output") or (DEVICES["default_speaker"] or [""])[0]
+        if inject and inject != monitor:
+            self._players.append(_Player(audio, inject, vol))            # ins Mikrofon (Voicemod)
+        return {"ok": True, "playing": True, "mic": bool(inject)}
+
+    def _is_playing(self) -> bool:
+        return any(not p.done for p in self._players)
+
+    def mic_inject_device(self) -> str:
+        """Ausgabegerät, das im Mikrofon landet (Voicemod „Dummy Output“); "" = aus/nicht gefunden."""
+        c = self.config.section("clips")
+        if not c.get("to_mic", True):
+            return ""
+        want = (c.get("mic_inject") or "").strip()
+        names = DEVICES.get("speakers") or []
+        if want:
+            return want if want in names else ""
+        return next((n for n in names if "voicemod" in n.lower()), "")
 
 
 def _load_mp3(path: str):
@@ -574,7 +595,8 @@ class ClipManager:
                         raise RuntimeError("Gerät nicht gefunden")
                     dev = sc.get_microphone(id=str(spk.id), include_loopback=True)
                 mic = source.startswith("@mic:")
-                with dev.recorder(samplerate=SR, channels=1 if mic else CH, blocksize=1024) as rec:
+                # 250 ms Puffer: mit 21 ms gingen unter CPU-Last Daten verloren (Knackser im Clip)
+                with dev.recorder(samplerate=SR, channels=1 if mic else CH, blocksize=SR // 4) as rec:
                     while not self._stop.is_set() and gen == self._gen:
                         data = rec.record(numframes=SR // 20)
                         if data.ndim == 1:
