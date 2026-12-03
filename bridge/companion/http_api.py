@@ -208,10 +208,12 @@ def make_handler(app):
                        extra=self._cors())
 
         def do_OPTIONS(self):
+            # CORS nur für /api/plugin/* (die Aufrufe dort brauchen zusätzlich den Schlüssel). Alles andere bekommt
+            # keine Freigabe: fremde Webseiten dürfen die übrige API nicht nutzen.
             path = urlparse(self.path).path
             if path.startswith("/api/plugin/") and self._host_ok():
-                return self._send(204, b"", extra=self._cors())
-            return self._error(403, "nicht erlaubt")
+                return self._send(204, b"", "text/plain", extra=self._cors())
+            return self._send(204, b"", "text/plain")
 
         def _plugin_route(self, method: str, path: str, body) -> None:
             if not self._plugin_ok():
@@ -336,10 +338,6 @@ def make_handler(app):
             if path.startswith("/progress/"):
                 return self._json({"ok": app.tasks.remove(path.split("/", 2)[2])})
             return self._error(404, "nicht gefunden")
-
-        def do_OPTIONS(self):
-            # Keine CORS-Freigaben: fremde Webseiten dürfen die API nicht nutzen.
-            self._send(204, b"", "text/plain")
 
     return Handler
 
