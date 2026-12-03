@@ -35,6 +35,7 @@ final class ClipScene {
     private final ArrayList<int[]> cuts = new ArrayList<int[]>();
     private boolean cutMode, useVoice;
     private boolean playing;
+    private String lastVoice = "none";
     private int playPos = -1;
     private Config cfg = new Config();
     private float W = 854f, H = 480f, t;
@@ -104,6 +105,12 @@ final class ClipScene {
             show("Griffe ziehen · Tippen spielt am PC ab");
         }
         if (!"ready".equals(c.voice)) useVoice = false;
+        if ("ready".equals(c.voice) && "busy".equals(lastVoice)) {
+            useVoice = true;     // gerade fertig geworden: gleich die Stimm-Version zeigen
+            show("Nur Stimme fertig – Abspielen zum Anhören");
+        }
+        if ("error".equals(c.voice) && !"error".equals(lastVoice)) show("KI-Stimme hat nicht geklappt");
+        lastVoice = c.voice;
     }
 
     void onLive(boolean play, int pos) {
@@ -293,8 +300,9 @@ final class ClipScene {
                 } else if ("off".equals(v)) {
                     show("KI-Stimme ist am PC nicht eingerichtet");
                 } else {
-                    sender.clip("voice", null);
-                    show("KI trennt die Stimme … (ein paar Sekunden)");
+                    sender.clip("voice", editJson(start));   // nur der gewählte Bereich (schneller)
+                    show("error".equals(v) ? "Nochmal versucht – KI trennt die Stimme …"
+                            : "KI trennt die Stimme im gewählten Bereich …");
                 }
                 break;
             case 3:   // Verwerfen (zweimal tippen)
@@ -384,7 +392,7 @@ final class ClipScene {
         // Knöpfe
         String voice = clip.voice;
         String vLabel = "ready".equals(voice) ? (useVoice ? "Stimme an" : "Nur Stimme")
-                : "busy".equals(voice) ? "KI rechnet" : "Nur Stimme";
+                : "busy".equals(voice) ? "KI rechnet" : "error".equals(voice) ? "KI-Fehler" : "Nur Stimme";
         boolean discardArmed = SystemClock.uptimeMillis() < confirmDiscardUntil;
         String[] labels = {playing ? "Stop" : "Abspielen", cutMode ? "Schneiden an" : "Schneiden", vLabel,
                 discardArmed ? "Sicher?" : "Verwerfen", "Speichern"};

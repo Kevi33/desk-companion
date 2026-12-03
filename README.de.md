@@ -40,6 +40,7 @@ Beispieldaten gerendert; am Handy ist alles animiert).*
 ```
 android-app/   Kiosk-App (Java, API 15, reines Android-SDK, Canvas + ValueAnimator)
 bridge/        PC-Bridge (Python + psutil): /stats, Web-Konfigurator, adb, Claude, Hooks
+streamdock-plugin/  Soundboard-Plugin für das Stream Deck (Ajazz/MiraBox)
 enclosure/     fertige STL-Dateien fürs Gehäuse (Bambu Lab), Quelle in enclosure/quelle/
 dist/          fertig gebaute APK
 docs/          Screenshots
@@ -448,6 +449,33 @@ läuft.** Für den Energiesparmodus in Windows zusätzlich im Geräte-Manager be
 erlauben, dass der Computer das Gerät ausschalten darf (sonst lädt es im Standby weiter).
 
 ---
+
+## Sound-Clips & Stream-Deck-Soundboard
+
+Die Bridge hält die **letzten 20 Sekunden PC-Ton** im Speicher (WASAPI-Loopback des Standard-Ausgabegeräts und
+gleichnamiger Geräte, z. B. *A50 Game* und *A50 Voice*; optional das Mikrofon). Auf die Platte kommt nichts, bis
+du am Stream Deck (Ajazz / MiraBox Stream Dock) **„Clip aufnehmen“** drückst.
+
+1. **Aufnehmen:** Die Taste friert den Puffer ein, am Display öffnet sich der **Schnitt-Editor** über allen Seiten.
+2. **Am Handy schneiden:** Wellenform mit Griffen für Anfang/Ende, **Schneiden** nimmt Stücke heraus (Tippen auf
+   Rot holt sie zurück), Tippen auf die Wellenform spielt ab dort – abgespielt wird **am PC** (Headset).
+3. **Nur Stimme** (optionale KI): Demucs (`htdemucs`) trennt die Stimme von Musik/Spielton – nur im gewählten
+   Bereich, auf der CPU (≈ 3× so lang wie die Auswahl; das Modell lädt schon, während du schneidest).
+4. **Speichern:** Eine MP3 landet in `Musik\Desk Companion Sounds` und auf dem **ersten freien „Sound-Platz“**
+   der gerade sichtbaren Stream-Deck-Seite (nach Zeile/Spalte). Drücken = abspielen (nochmal = stoppen),
+   2 s halten = entfernen (die MP3 wandert in den Unterordner `Papierkorb`).
+
+Plugin installieren: `bridge\streamdock_plugin_installieren.bat` (kopiert `streamdock-plugin/…sdPlugin` nach
+`%APPDATA%\HotSpot\StreamDock\plugins`, trägt den Bridge-Schlüssel ein und startet die Stream-Dock-Software neu).
+Dann **„Clip aufnehmen“** auf eine Taste ziehen und **„Sound-Platz“** auf beliebig viele freie Tasten – z. B. eine
+oder zwei ganze Seiten. Ein Plugin kann keine Tasten selbst anlegen (SDK-Grenze), deshalb füllen sich freie Plätze.
+
+Abhängigkeiten: `numpy`, `soundcard`, `lameenc`, `miniaudio` (in `requirements.txt`, werden automatisch installiert).
+Die KI-Stimme ist optional und groß (~1 GB):
+`bridge\.venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu`,
+danach `… -m pip install demucs`. Einstellungen: `clips` in `bridge/config.json` (Länge, Geräte, Mikrofon,
+Abspielgerät, Lautstärke, Ordner). Das Plugin spricht mit `/api/plugin/*` und einem Schlüssel aus
+`bridge/plugin_token.txt`.
 
 ## 7. Gehäuse – fertige STL-Dateien für Bambu Lab
 

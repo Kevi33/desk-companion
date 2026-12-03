@@ -16,10 +16,14 @@ Ein „edit“ ist ``{"start": ms, "end": ms, "cuts": [[a, b], …], "voice": bo
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
 import re
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -45,6 +49,96 @@ except Exception as _exc:  # noqa: BLE001
     sc = None   # type: ignore[assignment]
     HAVE_AUDIO = False
     _IMPORT_ERROR = repr(_exc)
+
+
+BRIDGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VOICE_IDLE_S = 600     # KI-Prozess nach 10 min ohne Nutzung beenden (gibt ~1 GB RAM frei)
+NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+
+
+def voice_available() -> bool:
+    """KI-Stimme braucht PyTorch + Demucs (optional, groß: pip install torch demucs)."""
+    return importlib.util.find_spec("torch") is not None and importlib.util.find_spec("demucs") is not None
+
+
+class _VoiceWorker:
+    """Dauerhafter Hintergrundprozess (companion.voice_isolate --serve): Modell bleibt geladen."""
+
+    def __init__(self):
+        self.proc: subprocess.Popen | None = None
+        self.lock = threading.Lock()
+        self.last_used = 0.0
+
+    def _ensure(self) -> None:
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "companion.voice_isolate", "--serve"], cwd=BRIDGE_DIR, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", creationflags=NO_WINDOW)
+        while True:   # bis das Modell geladen ist
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("KI-Prozess beendet sich beim Start")
+            if line.strip() == "ready":
+                log.info("KI-Stimme: Modell geladen")
+                return
+
+    def run(self, audio):
+        with self.lock:
+            self._ensure()
+            self.last_used = time.time()
+            d = tempfile.mkdtemp(prefix="dc-voice-")
+            src, dst = os.path.join(d, "in.npy"), os.path.join(d, "out.npy")
+            try:
+                np.save(src, audio)
+                self.proc.stdin.write(f"{src}|{dst}\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        raise RuntimeError("KI-Prozess abgebrochen")
+                    line = line.strip()
+                    if line == "ok":
+                        return np.load(dst)
+                    if line.startswith("err"):
+                        raise RuntimeError(line[4:])
+            finally:
+                self.last_used = time.time()
+                for f in (src, dst):
+                    try:
+                        os.remove(f)
+                    except OSError:
+                        pass
+                try:
+                    os.rmdir(d)
+                except OSError:
+                    pass
+
+    def prewarm(self) -> None:
+        """Modell schon laden (im Hintergrund), z. B. sobald ein Clip aufgenommen wurde."""
+        def run():
+            try:
+                with self.lock:
+                    self._ensure()
+                    self.last_used = time.time()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("KI-Stimme vorladen: %s", exc)
+        threading.Thread(target=run, name="clip-voice-warm", daemon=True).start()
+
+    def stop_if_idle(self, force: bool = False) -> None:
+        p = self.proc
+        if p is None or p.poll() is not None:
+            return
+        if force or (not self.lock.locked() and time.time() - self.last_used > VOICE_IDLE_S):
+            try:
+                p.stdin.close()
+                p.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                p.kill()
+            self.proc = None
+            log.info("KI-Stimme: Prozess beendet (Leerlauf)")
 
 
 def _com_init() -> None:
@@ -390,6 +484,8 @@ class ClipManager:
         self._preview_segs: list[tuple[int, int]] = []
         self.last_error = "" if HAVE_AUDIO else f"Audio-Pakete fehlen: {_IMPORT_ERROR}"
         self.on_capture = None    # Callback (z. B. Ton am Handy, Seite öffnen)
+        self.voice_ok = HAVE_AUDIO and voice_available()
+        self._voice = _VoiceWorker() if self.voice_ok else None
 
     # ---------------------------------------------------------- Aufnahme
     def _cfg(self) -> dict:
@@ -422,6 +518,8 @@ class ClipManager:
         self._stop.set()
         if self._preview:
             self._preview.stop()
+        if self._voice:
+            self._voice.stop_if_idle(force=True)
 
     def _supervise(self) -> None:
         """Quellen starten und alle 10 s prüfen, ob sich Standardgerät oder Einstellung geändert hat."""
@@ -437,6 +535,8 @@ class ClipManager:
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"Geräte: {exc}"
                 log.warning("Clip-Quellen: %s", exc)
+            if self._voice:
+                self._voice.stop_if_idle()
             self._stop.wait(10.0)
 
     def _restart(self, sources: list[str]) -> None:
@@ -500,10 +600,12 @@ class ClipManager:
             mix /= peak
         self.stop_preview()
         with self._lock:
-            self._clip = {"id": uuid.uuid4().hex[:10], "audio": mix, "voice": None, "voice_state": "none",
-                          "created": time.time()}
+            self._clip = {"id": uuid.uuid4().hex[:10], "audio": mix, "voice": None,
+                          "voice_state": "none" if self.voice_ok else "off", "created": time.time()}
             self.rev += 1
         log.info("Clip aufgenommen: %.1f s", m / SR)
+        if self._voice is not None:
+            self._voice.prewarm()      # KI lädt, während am Handy geschnitten wird
         if self.on_capture:
             try:
                 self.on_capture()
@@ -596,11 +698,48 @@ class ClipManager:
             self.discard()
             return {"ok": True}
         if op == "voice":
-            return self.start_voice()
+            return self.start_voice(edit)
         return {"ok": False, "error": "unbekannt"}
 
-    def start_voice(self) -> dict:   # Etappe 3 (KI-Stimme) ersetzt das
-        return {"ok": False, "error": "KI-Stimme noch nicht eingerichtet"}
+    def _set_voice(self, clip: dict, state: str, voice=None) -> None:
+        with self._lock:
+            if self._clip is not clip:
+                return            # inzwischen anderer Clip
+            clip["voice_state"] = state
+            if voice is not None:
+                clip["voice"] = voice
+            self.rev += 1
+
+    def start_voice(self, edit: dict) -> dict:
+        """KI trennt die Stimme – nur im gewählten Bereich (schneller); außerhalb bleibt Stille."""
+        clip = self._clip
+        if clip is None:
+            return {"ok": False, "error": "kein Clip"}
+        if not self.voice_ok:
+            return {"ok": False, "error": "KI-Stimme nicht installiert"}
+        if clip["voice_state"] == "busy":
+            return {"ok": True}
+        audio = clip["audio"]
+        dur = int(len(audio) * 1000 / SR)
+        a = max(0, int(edit.get("start", 0) or 0) - 250)
+        b = min(dur, int(edit.get("end", dur) or dur) + 250)
+        self._set_voice(clip, "busy")
+
+        def work():
+            t0 = time.time()
+            try:
+                seg = audio[a * SR // 1000:b * SR // 1000]
+                voc = self._voice.run(seg)
+                full = np.zeros_like(audio)
+                full[a * SR // 1000:a * SR // 1000 + len(voc)] = voc[:len(full) - a * SR // 1000]
+                self._set_voice(clip, "ready", full)
+                log.info("KI-Stimme fertig: %.1f s Ton in %.1f s", (b - a) / 1000, time.time() - t0)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("KI-Stimme fehlgeschlagen: %s", exc)
+                self._set_voice(clip, "error")
+
+        threading.Thread(target=work, name="clip-voice", daemon=True).start()
+        return {"ok": True}
 
     # ------------------------------------------------------------ Status
     def status(self) -> dict:
@@ -611,6 +750,7 @@ class ClipManager:
             "sources": list(self._sources),
             "buffered_s": round(filled / SR, 1) if HAVE_AUDIO else 0,
             "clip_open": self._clip is not None,
+            "voice": self.voice_ok,
             "error": self.last_error,
             "dir": self.board.dir,
         }

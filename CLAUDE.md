@@ -18,7 +18,8 @@
 - `android-app/`: Kiosk-App für das Sony Xperia U (Android 4.0.4, API 15, kein Root). Bauen:
   `cd android-app && ./gradlew.bat assembleDebug lintDebug`. Bei Änderungen `versionCode`/`versionName`
   in `app/build.gradle` hochzählen und die APK als `dist/desk-companion-<version>-debug.apk` ablegen
-  (alte APK aus `dist/` entfernen; `handy_einrichten.py` nimmt die neueste).
+  (alte APK aus `dist/` entfernen; `handy_einrichten.py` nimmt die neueste). Reihenfolge: erst die neue APK
+  kopieren, dann die alte mit `git rm` entfernen – sonst löscht `git rm` den leeren Ordner und `cp` schlägt fehl.
 - `bridge/`: Python-Bridge am PC, spricht über adb mit dem Handy. adb liegt unter
   `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (in Git-Bash `MSYS_NO_PATHCONV=1`
   setzen, sonst werden Pfade wie `/sdcard` umgebogen). Das Handy kennt `input keyevent`, aber kein `input tap`.
