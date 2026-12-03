@@ -141,6 +141,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "seconds": 20,             # so viel wird beim Aufnehmen festgehalten
         "sources": [],             # Ausgabegeräte (Namen); leer = Standardgerät + gleichnamige (z. B. A50 Game/Voice)
         "mic": False,              # Mikrofon dazumischen
+        "mic_device": "",          # Mikrofon (Name); leer = Windows-Standard (z. B. Voicemod)
         "output": "",              # Abspielgerät; leer = Windows-Standard
         "volume": 100,             # Lautstärke beim Abspielen (%)
         "dir": "",                 # Sound-Ordner; leer = Musik\Desk Companion Sounds
@@ -254,6 +255,7 @@ SCHEMA: dict[str, Any] = {
         "seconds": _num(5, 60, True),
         "sources": ("strlist",),
         "mic": BOOL,
+        "mic_device": TEXT,
         "output": TEXT,
         "volume": _num(0, 100, True),
         "dir": TEXT,

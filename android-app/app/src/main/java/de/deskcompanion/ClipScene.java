@@ -56,7 +56,8 @@ final class ClipScene {
     private final Paint textC = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textR = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF(), wave = new RectF();
-    private final RectF[] btn = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    // 0–4 untere Knopfreihe, 5 = „Anfang“ (linker Griff ganz nach links), 6 = „Ende“ (rechter Griff ganz nach rechts)
+    private final RectF[] btn = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private float[] bars = new float[0];
 
     ClipScene(Sender sender) {
@@ -129,8 +130,16 @@ final class ClipScene {
     }
 
     private void layout() {
-        float top = 74f, bottom = land() ? H - 150f : H - 230f;
+        float top = land() ? 74f : 108f, bottom = land() ? H - 150f : H - 230f;
         wave.set(M, top, W - M, bottom);
+        float pw = 128f;
+        if (land()) {   // quer: mittig in der Kopfzeile
+            btn[5].set(W / 2f - pw - 8f, 16f, W / 2f - 8f, 56f);
+            btn[6].set(W / 2f + 8f, 16f, W / 2f + pw + 8f, 56f);
+        } else {        // hochkant: eigene Zeile unter dem Titel, an den Rändern
+            btn[5].set(M, 58f, M + pw, 96f);
+            btn[6].set(W - M - pw, 58f, W - M, 96f);
+        }
         float by = H - (land() ? 92f : 112f), bh = land() ? 64f : 84f, gap = 10f;
         float bw = (W - 2 * M - gap * 4) / 5f;
         for (int i = 0; i < 5; i++) {
@@ -193,7 +202,7 @@ final class ClipScene {
         downY = y;
         drag = NONE;
         pressedBtn = -1;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < btn.length; i++) {
             if (btn[i].contains(x, y)) {
                 drag = BUTTON;
                 pressedBtn = i;
@@ -282,6 +291,14 @@ final class ClipScene {
 
     private void button(int b) {
         switch (b) {
+            case 5:   // Anfang: linker Griff ganz nach links
+                start = 0;
+                show("Anfang ganz links · " + fmt(keptMs()) + " ausgewählt");
+                break;
+            case 6:   // Ende: rechter Griff ganz nach rechts
+                end = clip.dur;
+                show("Ende ganz rechts · " + fmt(keptMs()) + " ausgewählt");
+                break;
             case 0:   // Abspielen / Stop
                 if (playing) sender.clip("stop", null);
                 else sender.clip("play", editJson(start));
@@ -332,7 +349,7 @@ final class ClipScene {
         t += dt;
         hintT += dt;
         layout();
-        fill.setColor(0xF2000000);
+        fill.setColor(Colors.BLACK);   // deckend: die Seiten darunter nicht durchscheinen lassen
         c.drawRect(0, 0, W, H, fill);
 
         // Kopf
@@ -341,7 +358,9 @@ final class ClipScene {
         c.drawText("Clip schneiden", M, 46f, text);
         textR.setTextSize(16f);
         textR.setColor(Colors.DIM);
-        c.drawText(fmt(keptMs()) + " von " + fmt(clip.dur), W - M, 44f, textR);
+        c.drawText(fmt(keptMs()) + " von " + fmt(clip.dur), W - M, land() ? 44f : 46f, textR);
+        drawEdgeButton(c, 5, true, start > 0);
+        drawEdgeButton(c, 6, false, end < clip.dur);
 
         // Wellenform
         rect.set(wave.left - 6f, wave.top - 6f, wave.right + 6f, wave.bottom + 6f);
@@ -419,6 +438,25 @@ final class ClipScene {
             float tw = text.measureText(hint);
             c.drawText(hint, (W - tw) / 2f, btn[0].top - 14f, text);
         }
+    }
+
+    /** „⇤ Anfang“ / „Ende ⇥“: Strich am Rand + Pfeil dorthin; hervorgehoben, wenn der Griff nicht schon dort ist. */
+    private void drawEdgeButton(Canvas c, int i, boolean left, boolean useful) {
+        RectF r = btn[i];
+        int bg = i == pressedBtn ? Colors.lerp(Colors.TRACK, Colors.TEXT, 0.25f) : Colors.TRACK;
+        fill.setColor(bg);
+        c.drawRoundRect(r, 14f, 14f, fill);
+        int col = useful ? Colors.TEXT : Colors.FAINT;
+        float cy = r.centerY(), ix = left ? r.left + 18f : r.right - 18f, dir = left ? -1f : 1f;
+        line.setStrokeWidth(2.6f);
+        line.setColor(useful ? cfg.accent : Colors.FAINT);
+        c.drawLine(ix, cy - 9f, ix, cy + 9f, line);                       // Rand
+        c.drawLine(ix - dir * 14f, cy, ix - dir * 3f, cy, line);         // Pfeil zum Rand
+        c.drawLine(ix - dir * 3f, cy, ix - dir * 8f, cy - 5f, line);
+        c.drawLine(ix - dir * 3f, cy, ix - dir * 8f, cy + 5f, line);
+        textC.setTextSize(15f);
+        textC.setColor(col);
+        c.drawText(left ? "Anfang" : "Ende", r.centerX() + (left ? 10f : -10f), cy + 5f, textC);
     }
 
     private void drawCutBox(Canvas c, int a, int b) {

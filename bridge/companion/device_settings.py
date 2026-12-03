@@ -111,6 +111,14 @@ STATIC_ITEMS: list[dict] = [
         ("mute", "Stumm"), ("vol_up", "Lauter"), ("vol_down", "Leiser"),
     ]),
 
+    _g("Sound-Clips", "Stream-Deck-Soundboard: was aufgenommen wird"),
+    _b("clips.enabled", "Letzte Sekunden mitschneiden"),
+    _n("clips.seconds", "Länge der Aufnahme", 5, 60, 5, "s"),
+    _b("clips.mic", "Mikrofon mitschneiden"),
+    {"p": "clips.mic_device", "l": "Mikrofon", "k": "enum", "o": [], "dyn": "mics", "d": ["clips.mic", True]},
+    {"p": "clips.output", "l": "Abspielen über", "k": "enum", "o": [], "dyn": "speakers"},
+    _n("clips.volume", "Lautstärke Soundboard", 0, 100, 5, "pct100"),
+
     _g("Nacht", "Dunkler und leiser zu festen Zeiten"),
     _b("night.enabled", "Nachtmodus"),
     _d({"p": "night.start", "l": "Beginn (PC-Zeit)", "k": "time", "st": 15}, "night.enabled", True),
@@ -161,10 +169,25 @@ def device_ui(data: dict) -> dict:
     if data.get("palette") == "custom":
         dots = (data.get("custom_palette") or {}).get("dots") or []
         pal_opts.append(["custom", "Eigene Farben", list(dots)])
+    try:
+        from .clips import DEVICES
+    except Exception:  # noqa: BLE001
+        DEVICES = {}
     items = []
     for it in STATIC_ITEMS:
         if it.get("k") == "palette":
             it = dict(it, o=pal_opts)
+        elif it.get("dyn"):
+            # Geräteliste (Mikrofone/Ausgabegeräte); "" = Windows-Standard mit aktuellem Namen
+            kind = it["dyn"]
+            default = (DEVICES.get("default_mic" if kind == "mics" else "default_speaker") or [""])[0]
+            opts = [["", "Windows-Standard" + (f" ({default})" if default else "")]]
+            opts += [[n, n] for n in DEVICES.get(kind, [])]
+            cur = _get(data, it["p"]) or ""
+            if cur and cur not in [o[0] for o in opts]:
+                opts.append([cur, cur + " (nicht gefunden)"])
+            it = {k: v for k, v in it.items() if k != "dyn"}
+            it["o"] = opts
         items.append(it)
     values = {p: _get(data, p) for p in SETTABLE}
     return {"items": items, "v": values}

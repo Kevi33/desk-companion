@@ -56,6 +56,11 @@ VOICE_IDLE_S = 600     # KI-Prozess nach 10 min ohne Nutzung beenden (gibt ~1 GB
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
+# Geräte für die Einstellungsseite (vom Clip-Supervisor alle 10 s aufgefrischt – soundcard braucht COM,
+# das haben die HTTP-/adb-Threads nicht)
+DEVICES: dict[str, list[str]] = {"mics": [], "speakers": [], "default_mic": [], "default_speaker": []}
+
+
 def voice_available() -> bool:
     """KI-Stimme braucht PyTorch + Demucs (optional, groß: pip install torch demucs)."""
     return importlib.util.find_spec("torch") is not None and importlib.util.find_spec("demucs") is not None
@@ -526,10 +531,15 @@ class ClipManager:
         _com_init()
         while not self._stop.is_set():
             try:
+                DEVICES["mics"] = [m.name for m in sc.all_microphones()]
+                DEVICES["speakers"] = [s.name for s in sc.all_speakers()]
+                DEVICES["default_mic"] = [sc.default_microphone().name]
+                DEVICES["default_speaker"] = [sc.default_speaker().name]
                 enabled = self._cfg().get("enabled", True)
                 srcs = self._resolve_sources() if enabled else []
                 mic = bool(self._cfg().get("mic", False)) and enabled
-                want = srcs + (["@mic"] if mic else [])
+                mic_name = (self._cfg().get("mic_device") or "").strip() or DEVICES["default_mic"][0]
+                want = srcs + (["@mic:" + mic_name] if mic else [])
                 if want != self._sources:
                     self._restart(want)
             except Exception as exc:  # noqa: BLE001
@@ -555,14 +565,16 @@ class ClipManager:
         _com_init()
         while not self._stop.is_set() and gen == self._gen:
             try:
-                if source == "@mic":
-                    dev = sc.default_microphone()
+                if source.startswith("@mic:"):
+                    name = source[5:]
+                    dev = next((m for m in sc.all_microphones() if m.name == name), None) or sc.default_microphone()
                 else:
                     spk = next((s for s in sc.all_speakers() if s.name == source), None)
                     if spk is None:
                         raise RuntimeError("Gerät nicht gefunden")
                     dev = sc.get_microphone(id=str(spk.id), include_loopback=True)
-                with dev.recorder(samplerate=SR, channels=CH if source != "@mic" else 1, blocksize=1024) as rec:
+                mic = source.startswith("@mic:")
+                with dev.recorder(samplerate=SR, channels=1 if mic else CH, blocksize=1024) as rec:
                     while not self._stop.is_set() and gen == self._gen:
                         data = rec.record(numframes=SR // 20)
                         if data.ndim == 1:
