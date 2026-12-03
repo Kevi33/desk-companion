@@ -43,6 +43,9 @@ final class DisplayView extends View {
 
         /** Einstellung auf der Einstellungsseite geändert: JSON-Teilupdate für die Bridge. */
         void onSetting(String json);
+
+        /** Schnitt-Editor: op = play | stop | save | discard | voice, edit = Schnitt als JSON oder null. */
+        void onClip(String op, String editJson);
     }
 
     private final Host host;
@@ -51,6 +54,10 @@ final class DisplayView extends View {
     final ShowScene show = new ShowScene();
     final PhoneScene phone;
     final SettingsScene settings;
+    final ClipScene clipEd;
+    private boolean clipSaving;
+    private String flashText;
+    private float flashT = 99f;
     final WeatherScene weather = new WeatherScene();
 
     // Wisch-Seiten im Kreis: PC (Werte/Animation), Wetter (wenn an), dieses Handy, Einstellungen
@@ -134,6 +141,14 @@ final class DisplayView extends View {
         super(ctx);
         this.host = host;
         phone = new PhoneScene(ctx.getApplicationContext());
+        clipEd = new ClipScene(new ClipScene.Sender() {
+            @Override
+            public void clip(String op, String editJson) {
+                if ("save".equals(op)) clipSaving = true;
+                if ("discard".equals(op)) clipSaving = false;
+                DisplayView.this.host.onClip(op, editJson);
+            }
+        });
         settings = new SettingsScene(this, new SettingsScene.Sender() {
             @Override
             public void send(String json) {
@@ -171,6 +186,7 @@ final class DisplayView extends View {
         active.setConfig(c);
         phone.setConfig(c);
         settings.setConfig(c);
+        clipEd.setConfig(c);
         weather.setConfig(c);
         active.setWeather(c.weatherOn ? weatherData : null);
         int[] want = c.weatherOn ? new int[]{P_MAIN, P_WEATHER, P_PHONE, P_SETTINGS} : new int[]{P_MAIN, P_PHONE, P_SETTINGS};
@@ -185,6 +201,39 @@ final class DisplayView extends View {
         fpsTarget = c.fps;
         if (ax.length != matrix.count()) allocAnchors();
         wake();
+    }
+
+    /** Neuer Clip-Stand: Editor öffnen (neuer Clip) bzw. schließen (gespeichert/verworfen). */
+    void setClip(Frame.Clip c) {
+        boolean was = clipEd.active();
+        clipEd.setClip(c);
+        if (was && !clipEd.active()) {
+            flash(clipSaving ? "Gespeichert – liegt auf dem nächsten freien Stream-Deck-Platz" : "Clip verworfen");
+            clipSaving = false;
+        } else if (!was && clipEd.active()) {
+            clipSaving = false;
+        }
+        wake();
+    }
+
+    private void flash(String s) {
+        flashText = s;
+        flashT = 0f;
+        wake();
+    }
+
+    private void drawFlash(Canvas c, float dt) {
+        if (flashText == null || flashT > 3.5f) return;
+        flashT += dt;
+        float a = flashT < 3f ? 1f : Math.max(0f, 1f - (flashT - 3f) / 0.5f);
+        caption.setTextSize(17f);
+        float tw = caption.measureText(flashText);
+        float cx = dw / 2f, cy = dh - 44f;
+        rect.set(cx - tw / 2f - 22f, cy - 24f, cx + tw / 2f + 22f, cy + 14f);
+        overlay.setColor(Colors.alpha(0xE0202020, a));
+        c.drawRoundRect(rect, 19f, 19f, overlay);
+        caption.setColor(Colors.alpha(Colors.TEXT, a));
+        c.drawText(flashText, cx, cy + 1f, caption);
     }
 
     void setWeather(Frame.Weather w) {
@@ -207,6 +256,8 @@ final class DisplayView extends View {
         if (f.alert != null && f.alert.seq == openedSeq) f.alert.opened = true; // lokal schon angetippt
         frame = f;
         active.onFrame(f);
+        if (f.hasClp) clipEd.onLive(f.clPlay, f.clPos);
+        else clipEd.onLive(false, -1);
         weather.setClock(f.localMs, f.serverMs, f.receivedAt);
         // neuer Alert: sofort zurück auf die PC-Seite, damit er nicht hinter den Wisch-Seiten verschwindet
         if (f.alert != null && f.alert.seq != lastAlertSeq) {
@@ -364,6 +415,7 @@ final class DisplayView extends View {
         active.setSize(dw, dh);
         phone.setSize(dw, dh);
         settings.setSize(dw, dh);
+        clipEd.setSize(dw, dh);
         weather.setSize(dw, dh);
         if (slide != 0f) slide = slideTarget = 0f;
         scale = Math.min(w / dw, h / dh);
@@ -401,6 +453,8 @@ final class DisplayView extends View {
         }
         if (page != 0 || slide != 0f) drawPageDots(c);
 
+        if (clipEd.active()) clipEd.draw(c, dt);
+        drawFlash(c, dt);
         if (waiting && !sleeping) drawWaiting(c);
         drawRipple(c, dt);
         if (identifyT < 3f) drawIdentify(c, dt);
@@ -626,6 +680,27 @@ final class DisplayView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float x = (e.getX() - offX) / scale, y = (e.getY() - offY) / scale;
+        if (clipEd.active()) {   // Schnitt-Editor liegt über allem und bekommt jede Berührung
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    clipEd.down(x, y);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    clipEd.move(x, y);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    clipEd.up(x, y);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    clipEd.cancel();
+                    break;
+                default:
+                    break;
+            }
+            pageTouchedAt = SystemClock.uptimeMillis();
+            wake();
+            return true;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = x;

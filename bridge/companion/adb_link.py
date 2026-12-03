@@ -95,15 +95,17 @@ class PushClient(threading.Thread):
             sock.setblocking(False)
             known_rev: int | None = None
             known_wx: int | None = None
+            known_cl: int | None = None
             buf = b""
             next_send = 0.0
             out = b""
             while self.active:
                 now = time.monotonic()
                 if now >= next_send and not out:
-                    frame, rev = state.build_frame(known_rev, known_wx)
+                    frame, rev = state.build_frame(known_rev, known_wx, known_cl)
                     known_rev = rev
                     known_wx = frame.get("wxr")
+                    known_cl = frame.get("clr")
                     out = (json.dumps(frame, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
                     interval = self.link.config.section("adb").get("push_interval_ms", 300) / 1000.0
                     next_send = now + interval

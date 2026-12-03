@@ -136,6 +136,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "refresh_min": 15,
         "anim": True,              # animierter Himmel (Regen, Schnee, Wolken …)
     },
+    "clips": {
+        "enabled": True,           # letzte Sekunden PC-Ton im Speicher mitschneiden (Stream-Deck-Soundboard)
+        "seconds": 20,             # so viel wird beim Aufnehmen festgehalten
+        "sources": [],             # Ausgabegeräte (Namen); leer = Standardgerät + gleichnamige (z. B. A50 Game/Voice)
+        "mic": False,              # Mikrofon dazumischen
+        "output": "",              # Abspielgerät; leer = Windows-Standard
+        "volume": 100,             # Lautstärke beim Abspielen (%)
+        "dir": "",                 # Sound-Ordner; leer = Musik\Desk Companion Sounds
+    },
     "adb": {
         "enabled": True,
         "path": "",                # leer = automatisch suchen
@@ -239,6 +248,15 @@ SCHEMA: dict[str, Any] = {
         "city": TEXT,
         "refresh_min": _num(5, 120, True),
         "anim": BOOL,
+    },
+    "clips": {
+        "enabled": BOOL,
+        "seconds": _num(5, 60, True),
+        "sources": ("strlist",),
+        "mic": BOOL,
+        "output": TEXT,
+        "volume": _num(0, 100, True),
+        "dir": TEXT,
     },
     "adb": {
         "enabled": BOOL,

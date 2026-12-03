@@ -14,7 +14,7 @@ if [ ! -x .venv/bin/python ]; then
   echo "Erster Start: lege Python-Umgebung .venv an ..."
   python3 -m venv .venv || { echo "[FEHLER] python3 (mit venv) fehlt – z. B. 'sudo apt install python3-venv'"; exit 1; }
 fi
-if ! .venv/bin/python -c "import psutil" 2>/dev/null; then
+if ! .venv/bin/python -c "import psutil, numpy, soundcard, lameenc, miniaudio" 2>/dev/null; then
   echo "Installiere Abhängigkeiten (psutil) ..."
   .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt || exit 1
 fi

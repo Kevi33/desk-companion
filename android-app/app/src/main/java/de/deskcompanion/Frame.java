@@ -38,6 +38,40 @@ final class Frame {
     boolean hasWx;      // wx war in diesem Frame dabei (nur bei geänderter Revision)
     Weather wx;         // null = kein Wetter (aus oder noch nicht geladen)
 
+    int clRev = -1;     // clr – Revision des Sound-Clips (Schnitt-Editor)
+    boolean hasCl;      // cl war dabei (nur bei geänderter Revision)
+    Clip cl;            // Clip mit id == null = kein Clip offen
+    boolean clPlay;     // clp – Wiedergabe am PC läuft
+    int clPos = -1;     // clp.pos – Position im Clip (ms)
+    boolean hasClp;
+
+    /** Sound-Clip zum Schneiden (bridge/companion/clips.py). */
+    static final class Clip {
+        String id;              // null = kein Clip
+        int dur;                // ms
+        int[] peaks = new int[0];
+        int[] vpeaks;           // Wellenform „nur Stimme“ (wenn fertig)
+        String voice = "none";  // none | busy | ready | off
+
+        static Clip parse(JSONObject o) {
+            Clip c = new Clip();
+            c.id = o.isNull("id") ? null : o.optString("id", null);
+            c.dur = o.optInt("dur", 0);
+            c.peaks = ints(o.optJSONArray("peaks"));
+            JSONArray v = o.optJSONArray("vpeaks");
+            c.vpeaks = v != null ? ints(v) : null;
+            c.voice = o.optString("voice", "none");
+            return c;
+        }
+
+        private static int[] ints(JSONArray a) {
+            if (a == null) return new int[0];
+            int[] out = new int[a.length()];
+            for (int i = 0; i < out.length; i++) out[i] = a.optInt(i);
+            return out;
+        }
+    }
+
     /** Wetter von Open-Meteo, aufbereitet von bridge/companion/weather.py. */
     static final class Weather {
         String place = "", text = "", sr = "", ss = "", wdir = "";
@@ -264,6 +298,18 @@ final class Frame {
             f.hasWx = true;
             JSONObject wx = o.optJSONObject("wx");
             if (wx != null) f.wx = Weather.parse(wx);
+        }
+        f.clRev = o.optInt("clr", -1);
+        if (o.has("cl")) {
+            f.hasCl = true;
+            JSONObject cl = o.optJSONObject("cl");
+            if (cl != null) f.cl = Clip.parse(cl);
+        }
+        JSONObject clp = o.optJSONObject("clp");
+        if (clp != null) {
+            f.hasClp = true;
+            f.clPlay = clp.optBoolean("play", false);
+            f.clPos = clp.optInt("pos", -1);
         }
         return f;
     }

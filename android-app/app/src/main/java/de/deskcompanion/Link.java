@@ -63,6 +63,11 @@ final class Link {
     }
 
     private volatile int knownWx = -1;
+    private volatile int knownCl = -1;
+
+    void setKnownCl(int rev) {
+        knownCl = rev;
+    }
 
     void setKnownWx(int rev) {
         knownWx = rev;
@@ -128,6 +133,12 @@ final class Link {
         send("{\"type\":\"set\",\"cfg\":" + partialJson + ",\"id\":\"" + deviceId + "\"}");
     }
 
+    /** Schnitt-Editor: op an die Bridge (play/stop/save/discard/voice), edit = Schnitt als JSON oder null. */
+    void sendClip(String op, String editJson) {
+        send("{\"type\":\"clip\",\"op\":\"" + op + "\"" + (editJson != null ? ",\"edit\":" + editJson : "")
+                + ",\"id\":\"" + deviceId + "\"}");
+    }
+
     private void send(final String json) {
         if (pushActive() && pushClient != null) {
             outbox.add(json);
@@ -152,7 +163,7 @@ final class Link {
                 continue;
             }
             StringBuilder url = new StringBuilder(BASE_URL).append("/stats?cfg=").append(knownRev)
-                    .append("&wx=").append(knownWx);
+                    .append("&wx=").append(knownWx).append("&cl=").append(knownCl);
             if (t0 - lastStatus >= STATUS_EVERY_MS) {
                 try {
                     url.append("&dev=").append(URLEncoder.encode(sink.statusJson(), "UTF-8"));

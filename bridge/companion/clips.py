@@ -1,0 +1,610 @@
+"""Sound-Clips: die letzten Sekunden PC-Ton festhalten, am Handy zuschneiden, als MP3 aufs Stream Deck.
+
+Ablauf
+------
+1. ``ClipManager`` nimmt ständig den Ton der Ausgabegeräte auf (WASAPI-Loopback über ``soundcard``),
+   nur in einen Ringpuffer im Speicher (Standard 20 s). Nichts wird gespeichert, solange niemand
+   „Aufnehmen“ drückt.
+2. ``capture()`` (Stream-Deck-Taste oder Web-UI) friert die letzten Sekunden als Clip ein. Das Handy bekommt
+   Wellenform + Länge (``view()``, über eine eigene Revision wie das Wetter) und öffnet den Schnitt-Editor.
+3. Am Handy: Anfang/Ende ziehen, Stücke herausschneiden, „Nur Stimme“. ``preview(edit)`` spielt den
+   Ausschnitt am PC (Headset) ab, ``save(edit)`` schreibt eine MP3 in den Sound-Ordner.
+4. ``Soundboard`` verwaltet die gespeicherten Sounds. Das Stream-Dock-Plugin holt sich neue Sounds für
+   freie Plätze (``claim``) und lässt sie per Tastendruck abspielen (``play``).
+
+Ein „edit“ ist ``{"start": ms, "end": ms, "cuts": [[a, b], …], "voice": bool}`` (Zeiten im Clip).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+import uuid
+import warnings
+from typing import Any
+
+log = logging.getLogger("companion.clips")
+
+SR = 48000
+CH = 2
+PEAKS = 400            # Balken der Wellenform am Handy
+ICON_PEAKS = 36        # Balken im Tastenbild am Stream Deck
+FADE_MS = 6            # weiche Kanten an Anfang/Ende und an Schnitten (gegen Knackser)
+
+try:   # optional: ohne diese Pakete läuft die Bridge weiter, nur ohne Clips
+    import numpy as np
+    import soundcard as sc
+    from soundcard import SoundcardRuntimeWarning
+    warnings.filterwarnings("ignore", category=SoundcardRuntimeWarning)
+    HAVE_AUDIO = True
+except Exception as _exc:  # noqa: BLE001
+    np = None   # type: ignore[assignment]
+    sc = None   # type: ignore[assignment]
+    HAVE_AUDIO = False
+    _IMPORT_ERROR = repr(_exc)
+
+
+def _com_init() -> None:
+    """soundcard nutzt COM; jeder Thread braucht seine eigene Initialisierung."""
+    try:
+        import ctypes
+        ctypes.windll.ole32.CoInitializeEx(None, 0)   # COINIT_MULTITHREADED
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ============================================================== Ringpuffer
+class _Ring:
+    def __init__(self, seconds: float):
+        self.cap = int(SR * seconds)
+        self.buf = np.zeros((self.cap, CH), dtype=np.float32)
+        self.pos = 0
+        self.filled = 0
+        self.lock = threading.Lock()
+
+    def write(self, data) -> None:
+        n = len(data)
+        if n <= 0:
+            return
+        if n >= self.cap:
+            data = data[-self.cap:]
+            n = self.cap
+        with self.lock:
+            end = self.pos + n
+            if end <= self.cap:
+                self.buf[self.pos:end] = data
+            else:
+                k = self.cap - self.pos
+                self.buf[self.pos:] = data[:k]
+                self.buf[:n - k] = data[k:]
+            self.pos = end % self.cap
+            self.filled = min(self.cap, self.filled + n)
+
+    def last(self, n: int):
+        with self.lock:
+            n = min(n, self.filled)
+            out = np.zeros((n, CH), dtype=np.float32)
+            if n == 0:
+                return out
+            start = (self.pos - n) % self.cap
+            if start + n <= self.cap:
+                out[:] = self.buf[start:start + n]
+            else:
+                k = self.cap - start
+                out[:k] = self.buf[start:]
+                out[k:] = self.buf[:n - k]
+            return out
+
+
+# ============================================================== Hilfen
+def _peaks(audio, n: int) -> list[int]:
+    """Wellenform als n Werte 0..100 (lauteste Stelle = 100, leise Clips nicht künstlich aufgeblasen)."""
+    if audio is None or len(audio) == 0:
+        return [0] * n
+    mono = np.abs(audio).max(axis=1)
+    edges = np.linspace(0, len(mono), n + 1).astype(int)
+    vals = np.array([mono[a:b].max() if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])])
+    top = max(float(vals.max()), 0.05)
+    return [int(round(min(1.0, v / top) * 100)) for v in vals]
+
+
+def _segments(edit: dict, dur_ms: int) -> list[tuple[int, int]]:
+    """Behaltene Stücke (ms) aus Anfang/Ende minus Schnitte."""
+    start = max(0, min(dur_ms, int(edit.get("start", 0) or 0)))
+    end = max(start, min(dur_ms, int(edit.get("end", dur_ms) or dur_ms)))
+    cuts = []
+    for c in edit.get("cuts") or []:
+        try:
+            a, b = sorted((int(c[0]), int(c[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+        a, b = max(start, a), min(end, b)
+        if b - a >= 10:
+            cuts.append((a, b))
+    cuts.sort()
+    segs, cur = [], start
+    for a, b in cuts:
+        if a > cur:
+            segs.append((cur, a))
+        cur = max(cur, b)
+    if end > cur:
+        segs.append((cur, end))
+    return [(a, b) for a, b in segs if b - a >= 10]
+
+
+def _render(audio, edit: dict) -> tuple[Any, list[tuple[int, int]]]:
+    dur_ms = int(len(audio) * 1000 / SR)
+    segs = _segments(edit, dur_ms)
+    fade = int(SR * FADE_MS / 1000)
+    parts = []
+    for a, b in segs:
+        p = audio[a * SR // 1000:b * SR // 1000].copy()
+        if len(p) > 2 * fade:
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
+            p[:fade] *= ramp
+            p[-fade:] *= ramp[::-1]
+        parts.append(p)
+    out = np.concatenate(parts) if parts else np.zeros((0, CH), dtype=np.float32)
+    return out, segs
+
+
+def _mp3(audio, kbps: int = 192) -> bytes:
+    import lameenc
+    enc = lameenc.Encoder()
+    enc.set_bit_rate(kbps)
+    enc.set_in_sample_rate(SR)
+    enc.set_channels(CH)
+    enc.set_quality(2)
+    pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    return bytes(enc.encode(pcm) + enc.flush())
+
+
+class _Player:
+    """Spielt ein Array auf einem Ausgabegerät ab, stoppbar, mit Position (Thread)."""
+
+    def __init__(self, audio, device: str, volume: float, on_done=None):
+        self.audio = audio
+        self.device = device
+        self.volume = volume
+        self.on_done = on_done
+        self.stop_ev = threading.Event()
+        self.pos = 0            # Samples
+        self.thread = threading.Thread(target=self._run, name="clip-play", daemon=True)
+        self.thread.start()
+
+    def _speaker(self):
+        if self.device:
+            for s in sc.all_speakers():
+                if s.name == self.device:
+                    return s
+        return sc.default_speaker()
+
+    def _run(self) -> None:
+        _com_init()
+        try:
+            spk = self._speaker()
+            block = SR // 20
+            with spk.player(samplerate=SR, channels=CH, blocksize=1024) as pl:
+                data = self.audio * self.volume
+                while self.pos < len(data) and not self.stop_ev.is_set():
+                    pl.play(data[self.pos:self.pos + block])
+                    self.pos += block
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Abspielen fehlgeschlagen: %s", exc)
+        finally:
+            self.pos = len(self.audio)
+            if self.on_done:
+                try:
+                    self.on_done(self)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def stop(self) -> None:
+        self.stop_ev.set()
+
+    @property
+    def done(self) -> bool:
+        return not self.thread.is_alive()
+
+
+# ============================================================== Soundboard
+class Soundboard:
+    """Gespeicherte Sounds (MP3 + Index ``sounds.json`` im Sound-Ordner) und ihre Stream-Deck-Plätze."""
+
+    def __init__(self, config):
+        self.config = config
+        self._lock = threading.Lock()
+        self._sounds: list[dict] = []
+        self._player: _Player | None = None
+        self._playing_id: str | None = None
+        self.rev = 0
+        self._load()
+
+    # ------------------------------------------------------------ Ablage
+    @property
+    def dir(self) -> str:
+        d = (self.config.section("clips").get("dir") or "").strip()
+        if not d:
+            d = os.path.join(os.path.expanduser("~"), "Music", "Desk Companion Sounds")
+        return d
+
+    def _index_path(self) -> str:
+        return os.path.join(self.dir, "sounds.json")
+
+    def _load(self) -> None:
+        try:
+            with open(self._index_path(), encoding="utf-8") as fh:
+                data = json.load(fh)
+            self._sounds = [s for s in data.get("sounds", []) if isinstance(s, dict) and s.get("id")]
+        except FileNotFoundError:
+            self._sounds = []
+        except (OSError, ValueError) as exc:
+            log.warning("Sound-Index nicht lesbar: %s", exc)
+            self._sounds = []
+
+    def _save(self) -> None:
+        os.makedirs(self.dir, exist_ok=True)
+        tmp = self._index_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"sounds": self._sounds}, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, self._index_path())
+        self.rev += 1
+
+    def _next_name(self) -> str:
+        nums = [int(m.group(1)) for s in self._sounds if (m := re.match(r"Sound (\d+)$", s.get("name", "")))]
+        return f"Sound {max(nums, default=0) + 1}"
+
+    def add(self, audio) -> dict:
+        with self._lock:
+            name = self._next_name()
+            sid = uuid.uuid4().hex[:12]
+            fname = re.sub(r"[^\w\- ]", "_", name) + f" ({sid[:4]}).mp3"
+            os.makedirs(self.dir, exist_ok=True)
+            with open(os.path.join(self.dir, fname), "wb") as fh:
+                fh.write(_mp3(audio))
+            entry = {
+                "id": sid, "name": name, "file": fname,
+                "dur_ms": int(len(audio) * 1000 / SR), "created": int(time.time()),
+                "peaks": _peaks(audio, ICON_PEAKS), "slot": None,
+            }
+            self._sounds.append(entry)
+            self._save()
+            log.info("Sound gespeichert: %s (%s, %.1f s)", name, fname, entry["dur_ms"] / 1000)
+            return dict(entry)
+
+    def get(self, sid: str) -> dict | None:
+        with self._lock:
+            return next((dict(s) for s in self._sounds if s["id"] == sid), None)
+
+    def list(self) -> list[dict]:
+        with self._lock:
+            out = [dict(s) for s in self._sounds]
+        for s in out:
+            s["playing"] = s["id"] == self._playing_id and self._player is not None and not self._player.done
+        return out
+
+    def claim(self, slot: str) -> dict | None:
+        """Ältesten Sound ohne Platz diesem Stream-Deck-Platz geben."""
+        with self._lock:
+            for s in self._sounds:
+                if not s.get("slot"):
+                    s["slot"] = str(slot)[:80]
+                    self._save()
+                    log.info("%s → Stream-Deck-Platz", s["name"])
+                    return dict(s)
+        return None
+
+    def release(self, sid: str) -> bool:
+        with self._lock:
+            for s in self._sounds:
+                if s["id"] == sid:
+                    s["slot"] = None
+                    self._save()
+                    return True
+        return False
+
+    def rename(self, sid: str, name: str) -> bool:
+        name = str(name).strip()[:40]
+        if not name:
+            return False
+        with self._lock:
+            for s in self._sounds:
+                if s["id"] == sid:
+                    s["name"] = name
+                    self._save()
+                    return True
+        return False
+
+    def delete(self, sid: str) -> bool:
+        with self._lock:
+            for i, s in enumerate(self._sounds):
+                if s["id"] == sid:
+                    try:
+                        os.remove(os.path.join(self.dir, s["file"]))
+                    except OSError:
+                        pass
+                    del self._sounds[i]
+                    self._save()
+                    return True
+        return False
+
+    # ----------------------------------------------------------- Abspielen
+    def play(self, sid: str) -> dict:
+        """Abspielen; dieselbe Taste während des Abspielens stoppt."""
+        if not HAVE_AUDIO:
+            return {"ok": False, "error": "Audio-Pakete fehlen"}
+        s = self.get(sid)
+        if s is None:
+            return {"ok": False, "error": "Sound unbekannt"}
+        p = self._player
+        if p is not None and not p.done:
+            p.stop()
+            if self._playing_id == sid:
+                self._playing_id = None
+                return {"ok": True, "playing": False}
+        try:
+            audio = _load_mp3(os.path.join(self.dir, s["file"]))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Sound %s nicht lesbar: %s", s["file"], exc)
+            return {"ok": False, "error": "Datei nicht lesbar"}
+        c = self.config.section("clips")
+        self._playing_id = sid
+        self._player = _Player(audio, c.get("output", ""), max(0.0, min(1.0, c.get("volume", 100) / 100)))
+        return {"ok": True, "playing": True}
+
+
+def _load_mp3(path: str):
+    """MP3 → float32-Array (Stereo, 48 kHz). Unsere eigenen Dateien; Fremd-MP3 über miniaudio, falls vorhanden."""
+    try:
+        import miniaudio
+        dec = miniaudio.decode_file(path, output_format=miniaudio.SampleFormat.FLOAT32, nchannels=CH, sample_rate=SR)
+        return np.frombuffer(dec.samples, dtype=np.float32).reshape(-1, CH).copy()
+    except ImportError:
+        pass
+    raise RuntimeError("MP3-Dekoder fehlt (pip install miniaudio)")
+
+
+# ============================================================== Clips
+class ClipManager:
+    def __init__(self, config, soundboard: Soundboard):
+        self.config = config
+        self.board = soundboard
+        self.rev = 0
+        self._lock = threading.Lock()
+        self._rings: dict[str, _Ring] = {}
+        self._threads: list[threading.Thread] = []
+        self._stop = threading.Event()
+        self._gen = 0
+        self._sources: list[str] = []
+        self._clip: dict | None = None        # {"id", "audio", "voice", "voice_state", "created"}
+        self._preview: _Player | None = None
+        self._preview_segs: list[tuple[int, int]] = []
+        self.last_error = "" if HAVE_AUDIO else f"Audio-Pakete fehlen: {_IMPORT_ERROR}"
+        self.on_capture = None    # Callback (z. B. Ton am Handy, Seite öffnen)
+
+    # ---------------------------------------------------------- Aufnahme
+    def _cfg(self) -> dict:
+        return self.config.section("clips")
+
+    def _resolve_sources(self) -> list[str]:
+        wanted = [s for s in (self._cfg().get("sources") or []) if isinstance(s, str) and s.strip()]
+        names = [s.name for s in sc.all_speakers()]
+        if wanted:
+            return [n for n in wanted if n in names]
+        # automatisch: Standardgerät plus „Geschwister“ (z. B. A50 Game + A50 Voice)
+        default = sc.default_speaker().name
+        out = [default]
+        m = re.search(r"\(([^ )]+)", default)
+        if m:
+            token = m.group(1)
+            out += [n for n in names if n != default and re.search(r"\(" + re.escape(token) + r"[ )]", n)]
+        return out
+
+    def start(self) -> None:
+        if not HAVE_AUDIO:
+            log.info("Clips aus: %s", self.last_error)
+            return
+        if not self._cfg().get("enabled", True):
+            return
+        self._stop.clear()
+        threading.Thread(target=self._supervise, name="clip-supervisor", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._preview:
+            self._preview.stop()
+
+    def _supervise(self) -> None:
+        """Quellen starten und alle 10 s prüfen, ob sich Standardgerät oder Einstellung geändert hat."""
+        _com_init()
+        while not self._stop.is_set():
+            try:
+                enabled = self._cfg().get("enabled", True)
+                srcs = self._resolve_sources() if enabled else []
+                mic = bool(self._cfg().get("mic", False)) and enabled
+                want = srcs + (["@mic"] if mic else [])
+                if want != self._sources:
+                    self._restart(want)
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"Geräte: {exc}"
+                log.warning("Clip-Quellen: %s", exc)
+            self._stop.wait(10.0)
+
+    def _restart(self, sources: list[str]) -> None:
+        self._gen += 1
+        gen = self._gen
+        seconds = float(self._cfg().get("seconds", 20)) + 2.0
+        with self._lock:
+            self._rings = {s: _Ring(seconds) for s in sources}
+        self._sources = list(sources)
+        for s in sources:
+            threading.Thread(target=self._record, args=(s, gen), name=f"clip-rec-{s[:20]}", daemon=True).start()
+        if sources:
+            log.info("Clip-Aufnahme läuft: %s", ", ".join(sources))
+
+    def _record(self, source: str, gen: int) -> None:
+        _com_init()
+        while not self._stop.is_set() and gen == self._gen:
+            try:
+                if source == "@mic":
+                    dev = sc.default_microphone()
+                else:
+                    spk = next((s for s in sc.all_speakers() if s.name == source), None)
+                    if spk is None:
+                        raise RuntimeError("Gerät nicht gefunden")
+                    dev = sc.get_microphone(id=str(spk.id), include_loopback=True)
+                with dev.recorder(samplerate=SR, channels=CH if source != "@mic" else 1, blocksize=1024) as rec:
+                    while not self._stop.is_set() and gen == self._gen:
+                        data = rec.record(numframes=SR // 20)
+                        if data.ndim == 1:
+                            data = data[:, None]
+                        if data.shape[1] == 1:
+                            data = np.repeat(data, CH, axis=1)
+                        ring = self._rings.get(source)
+                        if ring is None:
+                            return
+                        ring.write(data.astype(np.float32, copy=False))
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"{source}: {exc}"
+                log.warning("Clip-Aufnahme %s: %s – neuer Versuch in 5 s", source, exc)
+                self._stop.wait(5.0)
+
+    # ----------------------------------------------------------- Clip
+    def capture(self) -> dict:
+        if not HAVE_AUDIO:
+            return {"ok": False, "error": self.last_error}
+        seconds = float(self._cfg().get("seconds", 20))
+        n = int(SR * seconds)
+        with self._lock:
+            rings = list(self._rings.values())
+        if not rings:
+            return {"ok": False, "error": "Aufnahme läuft nicht"}
+        parts = [r.last(n) for r in rings]
+        m = max(len(p) for p in parts)
+        if m < SR // 2:
+            return {"ok": False, "error": "noch zu wenig aufgenommen"}
+        mix = np.zeros((m, CH), dtype=np.float32)
+        for p in parts:
+            mix[m - len(p):] += p      # am Ende (= jetzt) ausrichten
+        peak = float(np.abs(mix).max()) if len(mix) else 0.0
+        if peak > 1.0:
+            mix /= peak
+        self.stop_preview()
+        with self._lock:
+            self._clip = {"id": uuid.uuid4().hex[:10], "audio": mix, "voice": None, "voice_state": "none",
+                          "created": time.time()}
+            self.rev += 1
+        log.info("Clip aufgenommen: %.1f s", m / SR)
+        if self.on_capture:
+            try:
+                self.on_capture()
+            except Exception:  # noqa: BLE001
+                pass
+        return {"ok": True, "id": self._clip["id"], "dur_ms": int(m * 1000 / SR)}
+
+    def _audio(self, voice: bool):
+        c = self._clip
+        if c is None:
+            return None
+        if voice and c.get("voice") is not None:
+            return c["voice"]
+        return c["audio"]
+
+    def view(self) -> dict:
+        """Für das Handy (nur bei neuer Revision)."""
+        c = self._clip
+        if c is None:
+            return {"id": None}
+        dur = int(len(c["audio"]) * 1000 / SR)
+        v = {"id": c["id"], "dur": dur, "peaks": _peaks(c["audio"], PEAKS), "voice": c["voice_state"]}
+        if c.get("voice") is not None:
+            v["vpeaks"] = _peaks(c["voice"], PEAKS)
+        return v
+
+    def live(self) -> dict | None:
+        """Wiedergabe-Position (ms im Clip) – bei jedem Frame, solange ein Clip offen ist."""
+        if self._clip is None:
+            return None
+        p = self._preview
+        if p is None or p.done:
+            return {"play": False}
+        done = int(p.pos * 1000 / SR)
+        for a, b in self._preview_segs:
+            if done < b - a:
+                return {"play": True, "pos": a + done}
+            done -= b - a
+        return {"play": False}
+
+    def preview(self, edit: dict) -> dict:
+        audio = self._audio(bool(edit.get("voice")))
+        if audio is None:
+            return {"ok": False, "error": "kein Clip"}
+        self.stop_preview()
+        out, segs = _render(audio, edit)
+        if len(out) == 0:
+            return {"ok": False, "error": "leer"}
+        c = self._cfg()
+        self._preview_segs = segs
+        self._preview = _Player(out, c.get("output", ""), max(0.0, min(1.0, c.get("volume", 100) / 100)))
+        return {"ok": True}
+
+    def stop_preview(self) -> None:
+        p = self._preview
+        if p is not None:
+            p.stop()
+
+    def save(self, edit: dict) -> dict:
+        audio = self._audio(bool(edit.get("voice")))
+        if audio is None:
+            return {"ok": False, "error": "kein Clip"}
+        out, _ = _render(audio, edit)
+        if len(out) < SR // 10:
+            return {"ok": False, "error": "zu kurz"}
+        self.stop_preview()
+        entry = self.board.add(out)
+        self.discard()
+        return {"ok": True, "sound": entry}
+
+    def discard(self) -> None:
+        self.stop_preview()
+        with self._lock:
+            if self._clip is not None:
+                self._clip = None
+                self.rev += 1
+
+    # ---------------------------------------------------- Handy-Nachrichten
+    def handle(self, msg: dict) -> dict:
+        op = str(msg.get("op", ""))
+        edit = msg.get("edit") if isinstance(msg.get("edit"), dict) else {}
+        if op == "play":
+            return self.preview(edit)
+        if op == "stop":
+            self.stop_preview()
+            return {"ok": True}
+        if op == "save":
+            return self.save(edit)
+        if op == "discard":
+            self.discard()
+            return {"ok": True}
+        if op == "voice":
+            return self.start_voice()
+        return {"ok": False, "error": "unbekannt"}
+
+    def start_voice(self) -> dict:   # Etappe 3 (KI-Stimme) ersetzt das
+        return {"ok": False, "error": "KI-Stimme noch nicht eingerichtet"}
+
+    # ------------------------------------------------------------ Status
+    def status(self) -> dict:
+        with self._lock:
+            filled = max((r.filled for r in self._rings.values()), default=0)
+        return {
+            "available": HAVE_AUDIO,
+            "sources": list(self._sources),
+            "buffered_s": round(filled / SR, 1) if HAVE_AUDIO else 0,
+            "clip_open": self._clip is not None,
+            "error": self.last_error,
+            "dir": self.board.dir,
+        }

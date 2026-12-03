@@ -94,6 +94,7 @@ class BridgeState:
         self.tasks = tasks
         self.apps = apps          # Mitteilungen anderer Apps (notifications.AppAlerts)
         self.weather = weather    # Wetter-Seite (weather.Weather)
+        self.clips = None         # Sound-Clips (clips.ClipManager), von server.py gesetzt
         self.idle = IdleDecider()
         self.started = time.time()
         self._lock = threading.Lock()
@@ -200,7 +201,8 @@ class BridgeState:
         self._frame_cache = None
         return ok
 
-    def build_frame(self, known_rev: int | None, known_wx: int | None = None) -> tuple[dict, int]:
+    def build_frame(self, known_rev: int | None, known_wx: int | None = None,
+                    known_cl: int | None = None) -> tuple[dict, int]:
         """Frame fürs Handy. ``cfg`` bzw. ``wx`` (Wetter) nur, wenn das Handy eine ältere Revision kennt;
         die aktuelle Wetter-Revision steht immer in ``wxr``."""
         core = self._core()
@@ -222,6 +224,15 @@ class BridgeState:
             frame["wxr"] = wrev
             if known_wx != wrev:
                 frame["wx"] = self.weather.view()
+        if self.clips is not None:
+            # Schnitt-Editor: Wellenform nur bei neuer Clip-Revision, Wiedergabe-Position bei jedem Frame
+            crev = self.clips.rev
+            frame["clr"] = crev
+            if known_cl != crev:
+                frame["cl"] = self.clips.view()
+            live = self.clips.live()
+            if live is not None:
+                frame["clp"] = live
         return frame, rev
 
     # --------------------------------------------------------------- Geräte
@@ -253,6 +264,8 @@ class BridgeState:
             return self._action(str(msg.get("action", "")), msg.get("seq"))
         if typ == "set":
             return self._device_set(msg.get("cfg"))
+        if typ == "clip" and self.clips is not None:
+            return self.clips.handle(msg)
         return {"ok": True}
 
     def _device_set(self, partial) -> dict:
@@ -315,6 +328,8 @@ class BridgeState:
             "claude_accounts": self.claude.accounts_view(),
             "notifications": self.apps.status_view() if self.apps is not None else {"status": "aus"},
             "weather": self.weather.status() if self.weather is not None else {"enabled": False},
+            "clips": self.clips.status() if self.clips is not None else {"available": False},
+            "sounds": self.clips.board.list() if self.clips is not None else [],
             "config": cfg,
             "config_rev": self.config.rev,
             "palette": self.config.palette(),

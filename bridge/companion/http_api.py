@@ -123,6 +123,8 @@ def make_handler(app):
                 return self._error(403, "Host nicht erlaubt")
             url = urlparse(self.path)
             path = url.path.rstrip("/") or "/"
+            if path.startswith("/api/plugin/"):
+                return self._plugin_route("GET", path, None)
             try:
                 if path == "/stats":
                     return self._stats(parse_qs(url.query))
@@ -168,7 +170,13 @@ def make_handler(app):
                     known_wx = int(q["wx"][0])
                 except ValueError:
                     known_wx = None
-            frame, _ = app.state.build_frame(known, known_wx)
+            known_cl = None
+            if q.get("cl"):
+                try:
+                    known_cl = int(q["cl"][0])
+                except ValueError:
+                    known_cl = None
+            frame, _ = app.state.build_frame(known, known_wx, known_cl)
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:
@@ -180,7 +188,57 @@ def make_handler(app):
             self._send(200, body, ctype)
 
         # -------------------------------------------------------- POST
+        # ------------------------------------------- Stream-Dock-Plugin
+        # Das Plugin läuft als lokale Seite in der Stream-Dock-Software (Herkunft „null“/file://). Es darf nur
+        # /api/plugin/* und muss den Schlüssel aus plugin_token.txt mitschicken – fremde Webseiten kennen ihn nicht.
+        def _plugin_ok(self) -> bool:
+            tok = getattr(app, "plugin_token", "")
+            return bool(tok) and self.headers.get("X-DC-Token", "") == tok
+
+        def _cors(self) -> dict:
+            return {"Access-Control-Allow-Origin": self.headers.get("Origin") or "*",
+                    "Access-Control-Allow-Headers": "Content-Type, X-DC-Token",
+                    "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+
+        def _plugin_json(self, obj, code: int = 200) -> None:
+            self._send(code, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                       extra=self._cors())
+
+        def do_OPTIONS(self):
+            path = urlparse(self.path).path
+            if path.startswith("/api/plugin/") and self._host_ok():
+                return self._send(204, b"", extra=self._cors())
+            return self._error(403, "nicht erlaubt")
+
+        def _plugin_route(self, method: str, path: str, body) -> None:
+            if not self._plugin_ok():
+                return self._plugin_json({"ok": False, "error": "Schlüssel falsch"}, 403)
+            board, clips = getattr(app, "soundboard", None), getattr(app, "clips", None)
+            if board is None or clips is None:
+                return self._plugin_json({"ok": False, "error": "Clips aus"}, 503)
+            if method == "GET" and path == "/api/plugin/sounds":
+                st = clips.status()
+                return self._plugin_json({"ok": True, "rev": board.rev, "sounds": board.list(),
+                                          "recording": bool(st["sources"]), "clip_open": st["clip_open"]})
+            body = body if isinstance(body, dict) else {}
+            if path == "/api/plugin/capture":
+                return self._plugin_json(clips.capture())
+            if path == "/api/plugin/claim":
+                return self._plugin_json({"ok": True, "sound": board.claim(str(body.get("slot", "")))})
+            if path == "/api/plugin/play":
+                return self._plugin_json(board.play(str(body.get("id", ""))))
+            if path == "/api/plugin/release":
+                return self._plugin_json({"ok": board.release(str(body.get("id", "")))})
+            return self._plugin_json({"ok": False, "error": "unbekannt"}, 404)
+
         def do_POST(self):
+            ppath = urlparse(self.path).path.rstrip("/")
+            if ppath.startswith("/api/plugin/") and self._host_ok():
+                try:
+                    body = self._body()
+                except (PermissionError, ValueError, UnicodeDecodeError):
+                    body = {}
+                return self._plugin_route("POST", ppath, body)
             if not self._host_ok() or not self._origin_ok():
                 return self._error(403, "Herkunft nicht erlaubt")
             path = urlparse(self.path).path.rstrip("/")
@@ -233,6 +291,17 @@ def make_handler(app):
                 return self._json(app.state.handle_device(body, "poll", dev_id))
             if path == "/api/command":
                 return self._json({"ok": True, "cmd": app.state.command(str(body.get("name", "")))})
+            if path == "/api/clips/capture" and getattr(app, "clips", None) is not None:
+                return self._json(app.clips.capture())
+            if path == "/api/clips/discard" and getattr(app, "clips", None) is not None:
+                app.clips.discard()
+                return self._json({"ok": True})
+            if path == "/api/sounds/play" and getattr(app, "soundboard", None) is not None:
+                return self._json(app.soundboard.play(str(body.get("id", ""))))
+            if path == "/api/sounds/rename" and getattr(app, "soundboard", None) is not None:
+                return self._json({"ok": app.soundboard.rename(str(body.get("id", "")), str(body.get("name", "")))})
+            if path == "/api/sounds/delete" and getattr(app, "soundboard", None) is not None:
+                return self._json({"ok": app.soundboard.delete(str(body.get("id", "")))})
             if path == "/api/weather/refresh":
                 if getattr(app, "weather", None) is not None:
                     app.weather.refresh()

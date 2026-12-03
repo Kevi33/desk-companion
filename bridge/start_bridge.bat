@@ -24,8 +24,8 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 set "PYEXE=%~dp0.venv\Scripts\python.exe"
-"%PYEXE%" -c "import psutil" >nul 2>nul || (
-  echo Installiere Abhaengigkeiten ^(psutil^) ...
+"%PYEXE%" -c "import psutil, numpy, soundcard, lameenc, miniaudio" >nul 2>nul || (
+  echo Installiere Abhaengigkeiten ^(psutil, Audio^) ...
   "%PYEXE%" -m pip install --disable-pip-version-check -q -r requirements.txt
 )
 

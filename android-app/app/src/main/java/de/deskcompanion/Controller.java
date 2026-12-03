@@ -53,6 +53,9 @@ final class Controller implements Link.Sink, DisplayView.Host {
     private volatile Frame.Weather weather;
     private volatile boolean wxDirty;
     private int wxSerial;
+    // Sound-Clip (Schnitt-Editor) – kommt wie das Wetter nur bei neuer Revision
+    private volatile Frame.Clip clip;
+    private volatile boolean clDirty;
     private volatile long lastFrameAt;
     private volatile boolean applyPosted;
     private boolean everConnected;
@@ -121,6 +124,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
         view = v;
         v.setConfig(config);
         v.setWeather(weather);
+        v.setClip(clip);
         a.applyOrientation();
         Frame f = latest;
         if (f != null) v.onFrame(f);
@@ -138,6 +142,11 @@ final class Controller implements Link.Sink, DisplayView.Host {
     @Override
     public void onFrame(Frame f, String transport) {
         lastFrameAt = SystemClock.elapsedRealtime();
+        if (f.hasCl) {
+            link.setKnownCl(f.clRev);
+            clip = f.cl;
+            clDirty = true;
+        }
         if (f.hasWx) {
             link.setKnownWx(f.wxRev);
             if (f.wx != null) f.wx.serial = ++wxSerial;
@@ -185,6 +194,10 @@ final class Controller implements Link.Sink, DisplayView.Host {
                 if (wxDirty) {
                     wxDirty = false;
                     view.setWeather(weather);
+                }
+                if (clDirty) {
+                    clDirty = false;
+                    view.setClip(clip);
                 }
                 view.onFrame(f);
             }
@@ -515,6 +528,13 @@ final class Controller implements Link.Sink, DisplayView.Host {
         Rescue.showNotification(app);   // sicherstellen, dass der Notausgang in der Leiste steht
         rescueShownAt = SystemClock.elapsedRealtime();
         if (activity != null) activity.pullDownStatusBar();
+    }
+
+    /** Schnitt-Editor: Abspielen/Stop/Speichern/Verwerfen/KI-Stimme an die Bridge. */
+    @Override
+    public void onClip(String op, String editJson) {
+        Log.i(TAG, "Clip: " + op);
+        link.sendClip(op, editJson);
     }
 
     /** Einstellungsseite: Teilupdate an die Bridge (prüft und speichert wie das Web-UI). */

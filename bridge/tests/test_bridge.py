@@ -560,3 +560,41 @@ class _FakeClaude:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClipEditTests(unittest.TestCase):
+    """Schnitt-Logik der Sound-Clips (ohne Audiogeräte)."""
+
+    def setUp(self):
+        from companion import clips
+        if not clips.HAVE_AUDIO:
+            self.skipTest("Audio-Pakete fehlen")
+        self.clips = clips
+
+    def test_segments_respect_start_end_and_cuts(self):
+        seg = self.clips._segments({"start": 100, "end": 5000, "cuts": [[1000, 2000], [1500, 2500], [4900, 6000]]}, 6000)
+        self.assertEqual(seg, [(100, 1000), (2500, 4900)])
+        self.assertEqual(self.clips._segments({"start": 9000, "end": 99999}, 6000), [])
+        self.assertEqual(self.clips._segments({}, 3000), [(0, 3000)])
+
+    def test_render_length_and_board(self):
+        np = self.clips.np
+        audio = np.full((self.clips.SR * 3, 2), 0.25, dtype=np.float32)
+        out, segs = self.clips._render(audio, {"start": 0, "end": 3000, "cuts": [[1000, 2000]]})
+        self.assertEqual(len(out), self.clips.SR * 2)
+        self.assertEqual(segs, [(0, 1000), (2000, 3000)])
+        self.assertAlmostEqual(float(out[0, 0]), 0.0)          # weicher Einsatz
+        with tempfile.TemporaryDirectory() as d:
+            store = ConfigStore(os.path.join(d, "c.json"))
+            store.update({"clips": {"dir": os.path.join(d, "s")}})
+            board = self.clips.Soundboard(store)
+            a = board.add(out)
+            b = board.add(out)
+            self.assertEqual((a["name"], b["name"]), ("Sound 1", "Sound 2"))
+            self.assertEqual(board.claim("k1")["id"], a["id"])  # ältester zuerst
+            self.assertEqual(board.claim("k2")["id"], b["id"])
+            self.assertIsNone(board.claim("k3"))
+            self.assertTrue(board.release(a["id"]))
+            self.assertEqual(board.claim("k4")["id"], a["id"])
+            self.assertTrue(board.delete(b["id"]))
+            self.assertEqual(len(board.list()), 1)

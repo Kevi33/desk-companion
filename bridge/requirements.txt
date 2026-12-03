@@ -1,1 +1,6 @@
 psutil>=5.9
+# Sound-Clips / Stream-Deck-Soundboard (optional – ohne sie läuft die Bridge, nur ohne Clips)
+numpy>=2.0
+soundcard>=0.4.3
+lameenc>=1.7
+miniaudio>=1.59

@@ -51,6 +51,26 @@ def setup_logging(verbose: bool) -> None:
         pass
 
 
+def _plugin_token() -> str:
+    """Schlüssel für das Stream-Dock-Plugin (einmal erzeugt, liegt neben server.py)."""
+    import secrets
+    path = os.path.join(HERE, "plugin_token.txt")
+    try:
+        with open(path, encoding="ascii") as fh:
+            tok = fh.read().strip()
+        if len(tok) >= 16:
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_hex(16)
+    try:
+        with open(path, "w", encoding="ascii") as fh:
+            fh.write(tok)
+    except OSError as exc:
+        log.warning("plugin_token.txt nicht schreibbar: %s", exc)
+    return tok
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Desk Companion Bridge")
     ap.add_argument("--config", default=os.path.join(HERE, "config.json"), help="Pfad zur config.json")
@@ -85,6 +105,7 @@ def main() -> int:
     from companion.notifications import AppAlerts, ToastWatcher
     from companion.watchers import ResolveWatcher
     from companion.weather import Weather
+    from companion.clips import ClipManager, Soundboard
     from companion.state import BridgeState
     from companion.tasks import TaskBoard
 
@@ -112,6 +133,11 @@ def main() -> int:
     app.claude.on_reset = lambda: app.state.ring("reset")
     app.adb = AdbLink(config, app.state)
     app.state.adb = app.adb
+    # Sound-Clips fürs Stream-Deck-Soundboard (Plugin authentifiziert sich mit plugin_token.txt)
+    app.soundboard = Soundboard(config)
+    app.clips = ClipManager(config, app.soundboard)
+    app.state.clips = app.clips
+    app.plugin_token = _plugin_token()
 
     host = config.section("server").get("host", "127.0.0.1")
     port = int(config.section("server").get("port", 8080))
@@ -131,6 +157,7 @@ def main() -> int:
     metrics.start()
     app.claude.start()
     app.weather.start()
+    app.clips.start()
     app.adb.start()
     toasts = ToastWatcher(config, app.apps)
     toasts.start()
@@ -168,6 +195,7 @@ def main() -> int:
         app.adb.stop()
         app.claude.stop()
         app.weather.stop()
+        app.clips.stop()
         metrics.stop()
         httpd.server_close()
         if pid_file:
