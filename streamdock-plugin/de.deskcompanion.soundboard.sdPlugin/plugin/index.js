@@ -148,6 +148,21 @@ function renderCaptures(state) {
 }
 
 // --------------------------------------------------------------- Abgleich
+/*
+ * Sichtbare Reihenfolge (oben links = 0, zeilenweise). Beim Ajazz AKP153/AKP153E meldet die Software die
+ * Koordinaten in der internen Tastennummerierung (spaltenweise von unten rechts): Taste h = row*5 + column + 1,
+ * sichtbar an Position AKP153[h]. Nachgerechnet am echten Profil (CLIP, Sound 1/2, Seite zurück, Drehen).
+ * DC_KEY_ORDER schreibt das Installationsskript ("akp153" oder "normal").
+ */
+const AKP153 = [13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3];   // sichtbare Position -> interne Taste
+function visualIndex(c) {
+  const col = (c && c.column) || 0, row = (c && c.row) || 0;
+  if (typeof DC_KEY_ORDER !== "undefined" && DC_KEY_ORDER === "akp153") {
+    const v = AKP153.indexOf(row * 5 + col + 1);
+    if (v >= 0) return v;
+  }
+  return row * 100 + col;
+}
 function orderedEmptySlots() {
   return Object.keys(slots)
     .filter((ctx) => {
@@ -157,10 +172,7 @@ function orderedEmptySlots() {
     .sort((a, b) => {
       const A = slots[a], B = slots[b];
       if ((A.device || "") !== (B.device || "")) return (A.device || "") < (B.device || "") ? -1 : 1;
-      const ar = (A.coords && A.coords.row) || 0, br = (B.coords && B.coords.row) || 0;
-      if (ar !== br) return ar - br;
-      // Die Ajazz-Software zählt die Spalten von rechts – deshalb absteigend, damit links zuerst gefüllt wird
-      return ((B.coords && B.coords.column) || 0) - ((A.coords && A.coords.column) || 0);
+      return visualIndex(A.coords) - visualIndex(B.coords);
     });
 }
 

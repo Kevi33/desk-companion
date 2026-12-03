@@ -47,6 +47,20 @@ def port() -> int:
         return 8080
 
 
+def key_order() -> str:
+    """Ajazz AKP153/AKP153E nummeriert die Tasten intern anders, als sie sichtbar liegen (siehe index.js)."""
+    import glob
+    base = os.path.join(os.environ.get("APPDATA", ""), "HotSpot", "StreamDock", "profiles")
+    for f in glob.glob(os.path.join(base, "*.sdProfile", "manifest.json")):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                if "153" in str(json.load(fh).get("DeviceUUID", "")):
+                    return "akp153"
+        except (OSError, ValueError):
+            continue
+    return "normal"
+
+
 def stream_dock_exe() -> str | None:
     """Pfad der laufenden Stream-Dock-Software (für den Neustart)."""
     try:
@@ -77,8 +91,8 @@ def main() -> int:
         shutil.rmtree(dst)
     shutil.copytree(SRC, dst)
     with open(os.path.join(dst, "plugin", "token.js"), "w", encoding="utf-8") as fh:
-        fh.write(f'var DC_TOKEN = "{token()}";\nvar DC_PORT = {port()};\n')
-    print(f"Plugin installiert: {dst}")
+        fh.write(f'var DC_TOKEN = "{token()}";\nvar DC_PORT = {port()};\nvar DC_KEY_ORDER = "{key_order()}";\n')
+    print(f"Plugin installiert: {dst} (Tastenreihenfolge: {key_order()})")
     if exe and not a.no_restart:
         subprocess.Popen([exe], cwd=os.path.dirname(exe), creationflags=NO_WINDOW)
         print("Stream Dock neu gestartet.")
