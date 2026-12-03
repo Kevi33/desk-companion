@@ -319,11 +319,17 @@ class Soundboard:
         return False
 
     def delete(self, sid: str) -> bool:
+        """Sound entfernen: die MP3 wandert in den Unterordner „Papierkorb“ (nicht endgültig gelöscht)."""
         with self._lock:
             for i, s in enumerate(self._sounds):
                 if s["id"] == sid:
+                    p = self._player
+                    if p is not None and self._playing_id == sid:
+                        p.stop()
                     try:
-                        os.remove(os.path.join(self.dir, s["file"]))
+                        trash = os.path.join(self.dir, "Papierkorb")
+                        os.makedirs(trash, exist_ok=True)
+                        os.replace(os.path.join(self.dir, s["file"]), os.path.join(trash, s["file"]))
                     except OSError:
                         pass
                     del self._sounds[i]

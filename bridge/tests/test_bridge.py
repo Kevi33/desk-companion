@@ -598,3 +598,22 @@ class ClipEditTests(unittest.TestCase):
             self.assertEqual(board.claim("k4")["id"], a["id"])
             self.assertTrue(board.delete(b["id"]))
             self.assertEqual(len(board.list()), 1)
+
+
+class StatsGetTests(unittest.TestCase):
+    def test_get_stats_ignores_state_changing_device_messages(self):
+        import urllib.parse
+        from types import SimpleNamespace
+        from companion import http_api
+        calls = []
+        state = SimpleNamespace(handle_device=lambda m, t, d: calls.append(m),
+                                build_frame=lambda *a: ({}, 1))
+        with tempfile.TemporaryDirectory() as d:
+            app = SimpleNamespace(config=ConfigStore(os.path.join(d, "c.json")), state=state)
+            handler = http_api.make_handler(app)
+            h = handler.__new__(handler)
+            h._json = lambda obj, code=200: None
+            for typ in ("set", "action", "clip", "status"):
+                q = {"dev": [json.dumps({"type": typ, "id": "x"})]}
+                h._stats(q)
+        self.assertEqual([m["type"] for m in calls], ["status"])

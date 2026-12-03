@@ -160,7 +160,10 @@ def make_handler(app):
             if q.get("dev"):
                 try:
                     dev = json.loads(q["dev"][0])
-                    if isinstance(dev, dict):
+                    # Über GET nur Statusmeldungen: Aktionen, Einstellungen und Clip-Befehle ändern etwas und
+                    # kommen nur per POST (Herkunft geprüft) oder über den adb-Push-Kanal – sonst könnte jede
+                    # Webseite sie mit einem <img src="http://localhost:8080/stats?dev=…"> auslösen.
+                    if isinstance(dev, dict) and dev.get("type", "status") in ("status", "hello"):
                         app.state.handle_device(dev, "poll", "poll:" + str(dev.get("id", "phone"))[:40])
                 except ValueError:
                     pass
@@ -227,6 +230,8 @@ def make_handler(app):
                 return self._plugin_json({"ok": True, "sound": board.claim(str(body.get("slot", "")))})
             if path == "/api/plugin/play":
                 return self._plugin_json(board.play(str(body.get("id", ""))))
+            if path == "/api/plugin/remove":
+                return self._plugin_json({"ok": board.delete(str(body.get("id", "")))})
             if path == "/api/plugin/release":
                 return self._plugin_json({"ok": board.release(str(body.get("id", "")))})
             return self._plugin_json({"ok": False, "error": "unbekannt"}, 404)
