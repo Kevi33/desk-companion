@@ -109,7 +109,7 @@ def clean_title(s) -> str:
     return s[:24]
 
 
-_MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-[]]{0,63}$")   # beginnt nie mit „-“ (keine Option)
+_MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,63}$")   # beginnt nie mit „-“ (keine Option)
 _SYSTEM = (
     "Du benennst Tasten eines privaten Soundboards. Du bekommst das Transkript eines kurzen Audio-Clips. "
     "Antworte NUR mit JSON, ohne Erklärung und ohne Codeblock: "
