@@ -87,8 +87,9 @@ def make_handler(app):
         def _lan(self) -> bool:
             """LAN-Modus? Maßgeblich ist die Adresse, an die beim Start wirklich gebunden wurde (app.bound_host) –
             nicht die Konfiguration, die sich zur Laufzeit ändern kann."""
-            bind = getattr(app, "bound_host", None) or app.config.section("server").get("host", "127.0.0.1")
-            return bind not in LOOPBACK_BIND
+            if hasattr(app, "bound_host"):        # vom Server beim Binden gesetzt; leer/unbekannt = LAN (fail-closed)
+                return app.bound_host not in LOOPBACK_BIND
+            return app.config.section("server").get("host", "127.0.0.1") not in LOOPBACK_BIND   # nur ohne Server (Tests)
 
         def _host_ok(self) -> bool:
             if self._lan():
@@ -198,6 +199,7 @@ def make_handler(app):
                 # Im LAN-Modus ist /stats für das ganze Netz lesbar: Titel-/Bildvorschläge (enthalten das
                 # Gesagte wörtlich) gehen dann nur über den adb-Push-Kanal ans Handy, nicht über HTTP.
                 frame.pop("sg", None)
+                frame.pop("sgr", None)
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:
@@ -319,6 +321,9 @@ def make_handler(app):
                 app.config.reset()
                 return self._json({"ok": True, "config": app.config.get()})
             if path == "/api/device":
+                if self._lan() and isinstance(body, dict) and body.get("type") == "clip":
+                    # Clip-Befehle (Vorhören, Speichern, Titel wählen …) im LAN-Modus nur über den adb-Kanal
+                    return self._error(403, "Clip-Befehle im LAN-Modus nur über USB")
                 dev_id = "poll:" + str(body.get("id", "phone"))[:40]
                 return self._json(app.state.handle_device(body, "poll", dev_id))
             if path == "/api/command":

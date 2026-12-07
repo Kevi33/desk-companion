@@ -633,6 +633,20 @@ class StatsGetTests(unittest.TestCase):
                 h._json = lambda obj, code=200: sent.append(obj)
                 h._stats({})
                 self.assertEqual("sg" in sent[-1], expect_sg, bound)
+            self.assertNotIn("sgr", sent[-1])
+            # Clip-Befehle über HTTP sind im LAN-Modus gesperrt, lokal erlaubt
+            calls = []
+            state.handle_device = lambda m, t, dv: calls.append(m) or {"ok": True}
+            h._error = lambda code, msg: sent.append({"error": code})
+            h._route_post("/api/device", {"type": "clip", "op": "pick", "ti": 0, "ii": 0})
+            self.assertEqual((sent[-1], calls), ({"error": 403}, []))
+            app.bound_host = ""                      # unbekannt = LAN (fail-closed)
+            h._route_post("/api/device", {"type": "clip", "op": "skip"})
+            self.assertEqual(calls, [])
+            app.bound_host = "127.0.0.1"
+            h._route_post("/api/device", {"type": "clip", "op": "skip"})
+            self.assertEqual(len(calls), 1)
+            app.bound_host = "0.0.0.0"
             # Konfiguration nachträglich auf Loopback gestellt ändert nichts: es zählt die echte Bind-Adresse
             cfg.update({"server": {"host": "127.0.0.1"}})
             h._stats({})
