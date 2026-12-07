@@ -470,6 +470,13 @@ Plugin installieren: `bridge\streamdock_plugin_installieren.bat` (kopiert `strea
 Dann **„Clip aufnehmen“** auf eine Taste ziehen und **„Sound-Platz“** auf beliebig viele freie Tasten – z. B. eine
 oder zwei ganze Seiten. Ein Plugin kann keine Tasten selbst anlegen (SDK-Grenze), deshalb füllen sich freie Plätze.
 
+**Titel- und Bildvorschläge:** Nach dem Speichern schreibt Whisper (`faster-whisper`, lokal, CPU) den Clip mit –
+mehrsprachig, unzensiert, der Ton verlässt den PC nicht. Am Handy erscheinen dann Titel und Bilder zur Auswahl: Der
+erste Titel ist immer wörtlich das Gesagte; weitere Titel und sechs Emojis kommen von Claude über die installierte
+Claude-Code-CLI (`claude -p`, Modell `haiku`; nur der Text wird gesendet). Titel und Emoji wählen (die Bridge rendert
+es als Bild) oder die Wellenform behalten; „Überspringen“ lässt „Sound N“. Ohne Sprache gibt es nur die Bildauswahl.
+Einstellungen: `clips.suggest`, `clips.suggest_claude`, `clips.whisper_model`, `clips.title_model`.
+
 Abhängigkeiten: `numpy`, `soundcard`, `lameenc`, `miniaudio` (in `requirements.txt`, werden automatisch installiert).
 Die KI-Stimme ist optional und groß (~1 GB):
 `bridge\.venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu`,

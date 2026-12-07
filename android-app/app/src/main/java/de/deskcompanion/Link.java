@@ -64,6 +64,11 @@ final class Link {
 
     private volatile int knownWx = -1;
     private volatile int knownCl = -1;
+    private volatile int knownSg = -1;
+
+    void setKnownSg(int rev) {
+        knownSg = rev;
+    }
 
     void setKnownCl(int rev) {
         knownCl = rev;
@@ -139,6 +144,12 @@ final class Link {
                 + ",\"id\":\"" + deviceId + "\"}");
     }
 
+    /** Titel-/Bildauswahl: ti = Titel-Index (-1 = Name behalten), ii = Bild-Index (-1 = Wellenform). */
+    void sendPick(int ti, int ii, boolean skip) {
+        send("{\"type\":\"clip\",\"op\":\"" + (skip ? "skip" : "pick") + "\",\"ti\":" + ti + ",\"ii\":" + ii
+                + ",\"id\":\"" + deviceId + "\"}");
+    }
+
     private void send(final String json) {
         if (pushActive() && pushClient != null) {
             outbox.add(json);
@@ -163,7 +174,8 @@ final class Link {
                 continue;
             }
             StringBuilder url = new StringBuilder(BASE_URL).append("/stats?cfg=").append(knownRev)
-                    .append("&wx=").append(knownWx).append("&cl=").append(knownCl);
+                    .append("&wx=").append(knownWx).append("&cl=").append(knownCl)
+                    .append("&sg=").append(knownSg);
             if (t0 - lastStatus >= STATUS_EVERY_MS) {
                 try {
                     url.append("&dev=").append(URLEncoder.encode(sink.statusJson(), "UTF-8"));

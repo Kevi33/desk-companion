@@ -56,6 +56,8 @@ final class Controller implements Link.Sink, DisplayView.Host {
     // Sound-Clip (Schnitt-Editor) – kommt wie das Wetter nur bei neuer Revision
     private volatile Frame.Clip clip;
     private volatile boolean clDirty;
+    private volatile Frame.Suggest suggest;
+    private volatile boolean sgDirty;
     private volatile long lastFrameAt;
     private volatile boolean applyPosted;
     private boolean everConnected;
@@ -125,6 +127,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
         v.setConfig(config);
         v.setWeather(weather);
         v.setClip(clip);
+        v.setSuggest(suggest);
         a.applyOrientation();
         Frame f = latest;
         if (f != null) v.onFrame(f);
@@ -142,6 +145,11 @@ final class Controller implements Link.Sink, DisplayView.Host {
     @Override
     public void onFrame(Frame f, String transport) {
         lastFrameAt = SystemClock.elapsedRealtime();
+        if (f.hasSg) {
+            link.setKnownSg(f.sgRev);
+            suggest = f.sg;
+            sgDirty = true;
+        }
         if (f.hasCl) {
             link.setKnownCl(f.clRev);
             clip = f.cl;
@@ -198,6 +206,10 @@ final class Controller implements Link.Sink, DisplayView.Host {
                 if (clDirty) {
                     clDirty = false;
                     view.setClip(clip);
+                }
+                if (sgDirty) {
+                    sgDirty = false;
+                    view.setSuggest(suggest);
                 }
                 view.onFrame(f);
             }
@@ -535,6 +547,13 @@ final class Controller implements Link.Sink, DisplayView.Host {
     public void onClip(String op, String editJson) {
         Log.i(TAG, "Clip: " + op);
         link.sendClip(op, editJson);
+    }
+
+    /** Titel-/Bildauswahl für einen gespeicherten Sound. */
+    @Override
+    public void onPick(int ti, int ii, boolean skip) {
+        Log.i(TAG, skip ? "Vorschläge übersprungen" : "Auswahl: Titel " + ti + ", Bild " + ii);
+        link.sendPick(ti, ii, skip);
     }
 
     /** Einstellungsseite: Teilupdate an die Bridge (prüft und speichert wie das Web-UI). */

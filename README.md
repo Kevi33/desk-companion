@@ -475,6 +475,13 @@ Install the plugin: `bridge\streamdock_plugin_installieren.bat` (copies `streamd
 **“Clip aufnehmen”** onto one key and **“Sound-Platz”** onto as many free keys as you like – e.g. one or two
 whole pages. A plugin cannot create keys by itself (SDK limit), so empty slots fill up instead.
 
+**Title and picture suggestions:** after saving, Whisper (`faster-whisper`, local, CPU) transcribes the clip –
+multilingual, uncensored, the audio never leaves the PC. The phone then offers titles and pictures: the first title
+is always the spoken words verbatim; further titles and six emojis come from Claude through the installed Claude Code
+CLI (`claude -p`, model `haiku`; only the text is sent). Pick a title and an emoji (rendered as an image by the bridge)
+or keep the waveform; “Überspringen” keeps “Sound N”. Without speech only the picture choice is offered. Settings:
+`clips.suggest`, `clips.suggest_claude`, `clips.whisper_model`, `clips.title_model`.
+
 Dependencies: `numpy`, `soundcard`, `lameenc`, `miniaudio` (in `requirements.txt`, installed automatically).
 The AI voice is optional and large (~1 GB):
 `bridge\.venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu`

@@ -617,3 +617,60 @@ class StatsGetTests(unittest.TestCase):
                 q = {"dev": [json.dumps({"type": typ, "id": "x"})]}
                 h._stats(q)
         self.assertEqual([m["type"] for m in calls], ["status"])
+
+
+class ClipSuggestTests(unittest.TestCase):
+    """Titel-/Bildvorschläge: Hilfsfunktionen und der Weg Vorschlag → Auswahl → Sound (ohne Whisper/Claude)."""
+
+    def setUp(self):
+        from companion import clips, clip_ai
+        if not clips.HAVE_AUDIO:
+            self.skipTest("Audio-Pakete fehlen")
+        self.clips, self.ai = clips, clip_ai
+
+    def test_titles_and_emojis(self):
+        ai = self.ai
+        self.assertEqual(ai.verbatim_title("Alter, was machst du da? Das ist doch nicht dein Ernst."), "Alter, was machst")
+        self.assertEqual(ai.verbatim_title("Что ты делаешь?"), "Что ты делаешь")
+        self.assertEqual(ai.normalize_emoji("❤️"), "❤")
+        self.assertIsNone(ai.normalize_emoji("🇩🇪"))
+        self.assertIsNone(ai.normalize_emoji("abc"))
+        s = ai.suggest("Hallo zusammen", "de", None)          # ohne Claude: wörtlicher Titel + Standard-Emojis
+        self.assertEqual(s["titles"], ["Hallo zusammen"])
+        self.assertEqual(len(s["emojis"]), 6)
+        self.assertEqual(ai.suggest("", "", None)["titles"], [])
+
+    def test_pick_sets_name_and_icon(self):
+        np = self.clips.np
+        with tempfile.TemporaryDirectory() as d:
+            store = ConfigStore(os.path.join(d, "c.json"))
+            store.update({"clips": {"dir": os.path.join(d, "s"), "suggest_claude": False}})
+            cm = self.clips.ClipManager(store, self.clips.Soundboard(store))
+
+            class FakeTranscriber:
+                def transcribe(self, audio, sr, model):
+                    return "Das ist ein Test", "de"
+
+                def release_if_idle(self, force=False):
+                    pass
+            cm._transcriber = FakeTranscriber()
+            audio = np.full((self.clips.SR, 2), 0.2, dtype=np.float32)
+            entry = cm.board.add(audio)
+            rev = cm.sg_rev
+            cm._start_suggest(entry, audio)
+            for _ in range(100):
+                if cm.suggest_view().get("state") == "ready":
+                    break
+                time.sleep(0.05)
+            v = cm.suggest_view()
+            self.assertEqual((v["id"], v["state"], v["titles"]), (entry["id"], "ready", ["Das ist ein Test"]))
+            self.assertGreater(cm.sg_rev, rev)
+            self.assertTrue(cm.handle({"op": "pick", "ti": 0, "ii": -1})["ok"])
+            s = cm.board.get(entry["id"])
+            self.assertEqual((s["name"], s.get("icon"), s["text"]), ("Das ist ein Test", None, "Das ist ein Test"))
+            self.assertIsNone(cm.suggest_view()["id"])
+            # Überspringen lässt den Namen stehen
+            e2 = cm.board.add(audio)
+            cm._start_suggest(e2, audio)
+            cm.handle({"op": "skip"})
+            self.assertEqual(cm.board.get(e2["id"])["name"], "Sound 1")

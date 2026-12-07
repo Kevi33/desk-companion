@@ -202,7 +202,7 @@ class BridgeState:
         return ok
 
     def build_frame(self, known_rev: int | None, known_wx: int | None = None,
-                    known_cl: int | None = None) -> tuple[dict, int]:
+                    known_cl: int | None = None, known_sg: int | None = None) -> tuple[dict, int]:
         """Frame fürs Handy. ``cfg`` bzw. ``wx`` (Wetter) nur, wenn das Handy eine ältere Revision kennt;
         die aktuelle Wetter-Revision steht immer in ``wxr``."""
         core = self._core()
@@ -233,6 +233,11 @@ class BridgeState:
             live = self.clips.live()
             if live is not None:
                 frame["clp"] = live
+            # Titel-/Bildauswahl nach dem Speichern (eigene Revision, enthält kleine PNGs)
+            srev = self.clips.sg_rev
+            frame["sgr"] = srev
+            if known_sg != srev:
+                frame["sg"] = self.clips.suggest_view()
         return frame, rev
 
     # --------------------------------------------------------------- Geräte

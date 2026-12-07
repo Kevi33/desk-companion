@@ -4,3 +4,6 @@ numpy>=2.0
 soundcard>=0.4.3
 lameenc>=1.7
 miniaudio>=1.59
+# Titel-/Bildvorschläge für Clips (optional): Whisper lokal + Emoji-Bilder
+faster-whisper>=1.2
+pillow>=11

@@ -179,7 +179,13 @@ def make_handler(app):
                     known_cl = int(q["cl"][0])
                 except ValueError:
                     known_cl = None
-            frame, _ = app.state.build_frame(known, known_wx, known_cl)
+            known_sg = None
+            if q.get("sg"):
+                try:
+                    known_sg = int(q["sg"][0])
+                except ValueError:
+                    known_sg = None
+            frame, _ = app.state.build_frame(known, known_wx, known_cl, known_sg)
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:
@@ -232,6 +238,13 @@ def make_handler(app):
                 return self._plugin_json({"ok": True, "sound": board.claim(str(body.get("slot", "")))})
             if path == "/api/plugin/play":
                 return self._plugin_json(board.play(str(body.get("id", ""))))
+            if path == "/api/plugin/icon":
+                # Emoji-Bild eines Sounds als PNG (Base64) – das Plugin lädt es einmal und merkt es sich
+                from . import clip_ai
+                s = board.get(str(body.get("id", "")))
+                icon = (s or {}).get("icon")
+                return self._plugin_json({"ok": bool(icon), "icon": icon,
+                                          "png": clip_ai.emoji_b64(icon, 144) if icon else ""})
             if path == "/api/plugin/remove":
                 return self._plugin_json({"ok": board.delete(str(body.get("id", "")))})
             if path == "/api/plugin/release":

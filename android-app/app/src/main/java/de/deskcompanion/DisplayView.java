@@ -46,6 +46,9 @@ final class DisplayView extends View {
 
         /** Schnitt-Editor: op = play | stop | save | discard | voice, edit = Schnitt als JSON oder null. */
         void onClip(String op, String editJson);
+
+        /** Titel-/Bildauswahl nach dem Speichern: ti/ii = Index (-1 = behalten/Wellenform), skip = nichts ändern. */
+        void onPick(int ti, int ii, boolean skip);
     }
 
     private final Host host;
@@ -55,7 +58,9 @@ final class DisplayView extends View {
     final PhoneScene phone;
     final SettingsScene settings;
     final ClipScene clipEd;
+    final PickScene picker;
     private boolean clipSaving;
+    private String pickDone;
     private String flashText;
     private float flashT = 99f;
     final WeatherScene weather = new WeatherScene();
@@ -149,6 +154,13 @@ final class DisplayView extends View {
                 DisplayView.this.host.onClip(op, editJson);
             }
         });
+        picker = new PickScene(new PickScene.Sender() {
+            @Override
+            public void pick(int ti, int ii, boolean skip) {
+                pickDone = skip ? "Bleibt bei Wellenform" : "Titel und Bild übernommen";
+                DisplayView.this.host.onPick(ti, ii, skip);
+            }
+        });
         settings = new SettingsScene(this, new SettingsScene.Sender() {
             @Override
             public void send(String json) {
@@ -187,6 +199,7 @@ final class DisplayView extends View {
         phone.setConfig(c);
         settings.setConfig(c);
         clipEd.setConfig(c);
+        picker.setConfig(c);
         weather.setConfig(c);
         active.setWeather(c.weatherOn ? weatherData : null);
         int[] want = c.weatherOn ? new int[]{P_MAIN, P_WEATHER, P_PHONE, P_SETTINGS} : new int[]{P_MAIN, P_PHONE, P_SETTINGS};
@@ -212,6 +225,17 @@ final class DisplayView extends View {
             clipSaving = false;
         } else if (!was && clipEd.active()) {
             clipSaving = false;
+        }
+        wake();
+    }
+
+    /** Titel-/Bildvorschläge: Auswahl öffnen, aktualisieren oder schließen. */
+    void setSuggest(Frame.Suggest s) {
+        boolean was = picker.active();
+        picker.setSuggest(s);
+        if (was && !picker.active()) {
+            flash(pickDone != null ? pickDone : "Auswahl geschlossen");
+            pickDone = null;
         }
         wake();
     }
@@ -416,6 +440,7 @@ final class DisplayView extends View {
         phone.setSize(dw, dh);
         settings.setSize(dw, dh);
         clipEd.setSize(dw, dh);
+        picker.setSize(dw, dh);
         weather.setSize(dw, dh);
         if (slide != 0f) slide = slideTarget = 0f;
         scale = Math.min(w / dw, h / dh);
@@ -454,6 +479,7 @@ final class DisplayView extends View {
         if (page != 0 || slide != 0f) drawPageDots(c);
 
         if (clipEd.active()) clipEd.draw(c, dt);
+        else if (picker.active()) picker.draw(c, dt);
         drawFlash(c, dt);
         if (waiting && !sleeping) drawWaiting(c);
         drawRipple(c, dt);
@@ -693,6 +719,27 @@ final class DisplayView extends View {
                     break;
                 case MotionEvent.ACTION_CANCEL:
                     clipEd.cancel();
+                    break;
+                default:
+                    break;
+            }
+            pageTouchedAt = SystemClock.uptimeMillis();
+            wake();
+            return true;
+        }
+        if (picker.active()) {   // Titel-/Bildauswahl liegt ebenfalls über allem
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    picker.down(x, y);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    picker.move(x, y);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    picker.up(x, y);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    picker.cancel();
                     break;
                 default:
                     break;

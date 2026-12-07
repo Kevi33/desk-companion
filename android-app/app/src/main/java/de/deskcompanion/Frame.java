@@ -45,6 +45,45 @@ final class Frame {
     int clPos = -1;     // clp.pos – Position im Clip (ms)
     boolean hasClp;
 
+    int sgRev = -1;     // sgr – Revision der Titel-/Bildvorschläge
+    boolean hasSg;
+    Suggest sg;         // id == null = keine Auswahl offen
+
+    /** Titel-/Bildvorschläge für einen gespeicherten Sound (bridge/companion/clip_ai.py). */
+    static final class Suggest {
+        String id;              // Sound-ID; null = nichts offen
+        String name = "", text = "";
+        boolean ready;          // false = KI rechnet noch
+        String[] titles = new String[0];
+        android.graphics.Bitmap[] icons = new android.graphics.Bitmap[0];
+
+        static Suggest parse(JSONObject o) {
+            Suggest s = new Suggest();
+            s.id = o.isNull("id") ? null : o.optString("id", null);
+            s.name = o.optString("name", "");
+            s.text = o.optString("text", "");
+            s.ready = "ready".equals(o.optString("state"));
+            JSONArray t = o.optJSONArray("titles");
+            if (t != null) {
+                s.titles = new String[t.length()];
+                for (int i = 0; i < s.titles.length; i++) s.titles[i] = t.optString(i);
+            }
+            JSONArray ic = o.optJSONArray("icons");
+            if (ic != null) {
+                s.icons = new android.graphics.Bitmap[ic.length()];
+                for (int i = 0; i < s.icons.length; i++) {
+                    try {
+                        byte[] png = android.util.Base64.decode(ic.optString(i), android.util.Base64.DEFAULT);
+                        s.icons[i] = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length);
+                    } catch (Exception e) {
+                        s.icons[i] = null;
+                    }
+                }
+            }
+            return s;
+        }
+    }
+
     /** Sound-Clip zum Schneiden (bridge/companion/clips.py). */
     static final class Clip {
         String id;              // null = kein Clip
@@ -304,6 +343,12 @@ final class Frame {
             f.hasCl = true;
             JSONObject cl = o.optJSONObject("cl");
             if (cl != null) f.cl = Clip.parse(cl);
+        }
+        f.sgRev = o.optInt("sgr", -1);
+        if (o.has("sg")) {
+            f.hasSg = true;
+            JSONObject sg = o.optJSONObject("sg");
+            if (sg != null) f.sg = Suggest.parse(sg);
         }
         JSONObject clp = o.optJSONObject("clp");
         if (clp != null) {

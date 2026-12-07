@@ -69,10 +69,52 @@ function roundRect(g, x, y, w, h, r) {
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
+// Emoji-Bilder der Sounds (von der Bridge gerendert, damit Taste und Handy dasselbe zeigen)
+const icons = {};      // "id:emoji" -> Image (geladen) | "loading" | "none"
+function iconFor(s) {
+  if (!s || !s.icon) return null;
+  const key = s.id + ":" + s.icon;
+  const cur = icons[key];
+  if (cur && cur !== "loading" && cur !== "none") return cur;
+  if (!cur) {
+    icons[key] = "loading";
+    api("/api/plugin/icon", { id: s.id }).then((r) => {
+      if (!r.ok || !r.png) { icons[key] = "none"; return; }
+      const im = new Image();
+      im.onload = () => {
+        icons[key] = im;
+        for (const ctx in slots) { slots[ctx].drawn = null; renderSlot(ctx); }
+      };
+      im.onerror = () => { icons[key] = "none"; };
+      im.src = "data:image/png;base64," + r.png;
+    }).catch(() => { delete icons[key]; });
+  }
+  return null;
+}
+// Titel auf zwei Zeilen verteilen (die Taste zeigt ~10 Zeichen pro Zeile)
+function wrapTitle(t) {
+  t = String(t || "");
+  if (t.length <= 10 || t.indexOf(" ") < 0) return t;
+  const words = t.split(" ");
+  let a = "", i = 0;
+  while (i < words.length && (a + " " + words[i]).trim().length <= Math.max(10, Math.ceil(t.length / 2))) {
+    a = (a + " " + words[i]).trim();
+    i++;
+  }
+  if (!a) { a = words[0]; i = 1; }
+  const b = words.slice(i).join(" ");
+  return b ? a + String.fromCharCode(10) + b : a;
+}
 function imgSound(s, playing) {
   const c = canvas(), g = c.getContext("2d");
   g.fillStyle = playing ? "#3a1d12" : "#111";
   g.fillRect(0, 0, 144, 144);
+  const im = iconFor(s);
+  if (im) {
+    g.drawImage(im, 24, 2, 96, 96);
+    if (playing) { g.fillStyle = "#fff"; g.fillRect(118, 10, 16, 16); }
+    return c.toDataURL("image/png");
+  }
   const peaks = (s && s.peaks) || [];
   const n = Math.max(1, peaks.length), bw = 112 / n, mid = 60;
   g.fillStyle = playing ? "#ffb08f" : ACCENT;
@@ -126,12 +168,13 @@ function renderSlot(ctx) {
   if (!sl) return;
   const id = sl.settings && sl.settings.soundId;
   const s = id ? sounds[id] : null;
-  const key = s ? s.id + ":" + (s.playing ? 1 : 0) + ":" + s.name : "empty";
+  const hasIcon = s && s.icon && iconFor(s) ? 1 : 0;
+  const key = s ? s.id + ":" + (s.playing ? 1 : 0) + ":" + s.name + ":" + (s.icon || "") + ":" + hasIcon : "empty";
   if (sl.drawn === key) return;
   sl.drawn = key;
   if (s) {
     setImage(ctx, imgSound(s, s.playing));
-    setTitle(ctx, s.name);
+    setTitle(ctx, wrapTitle(s.name));
   } else {
     setImage(ctx, imgEmpty());
     setTitle(ctx, "");

@@ -121,6 +121,11 @@ STATIC_ITEMS: list[dict] = [
     {"p": "clips.mic_inject", "l": "Mikrofon-Eingang", "k": "enum", "o": [], "dyn": "inject",
      "d": ["clips.to_mic", True]},
     _n("clips.volume", "Lautstärke Soundboard", 0, 100, 5, "pct100"),
+    _b("clips.suggest", "Titel & Bild vorschlagen (KI)"),
+    {"p": "clips.suggest_claude", "l": "Titel-Ideen von Claude", "k": "bool", "d": ["clips.suggest", True]},
+    {"p": "clips.whisper_model", "l": "Spracherkennung", "k": "enum", "d": ["clips.suggest", True],
+     "o": [["tiny", "Winzig (schnell)"], ["base", "Klein"], ["small", "Mittel (Standard)"],
+           ["medium", "Groß (genauer, langsam)"]]},
 
     _g("Nacht", "Dunkler und leiser zu festen Zeiten"),
     _b("night.enabled", "Nachtmodus"),

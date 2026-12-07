@@ -30,7 +30,10 @@ import uuid
 import warnings
 from typing import Any
 
+from . import clip_ai
+
 log = logging.getLogger("companion.clips")
+SUGGEST_TTL_S = 180    # Auswahl am Handy nach 3 min ohne Antwort schließen (Sound behält „Sound N“ + Welle)
 
 SR = 48000
 CH = 2
@@ -375,6 +378,21 @@ class Soundboard:
             log.info("Sound gespeichert: %s (%s, %.1f s)", name, fname, entry["dur_ms"] / 1000)
             return dict(entry)
 
+    def set_meta(self, sid: str, name: str | None = None, icon: str | None = None, text: str | None = None) -> bool:
+        """Titel, Bild (Emoji; "" = Wellenform) und Transkript eines Sounds setzen (None = unverändert)."""
+        with self._lock:
+            for s in self._sounds:
+                if s["id"] == sid:
+                    if name is not None and name.strip():
+                        s["name"] = name.strip()[:40]
+                    if icon is not None:
+                        s["icon"] = icon or None
+                    if text is not None:
+                        s["text"] = text[:500]
+                    self._save()
+                    return True
+        return False
+
     def get(self, sid: str) -> dict | None:
         with self._lock:
             return next((dict(s) for s in self._sounds if s["id"] == sid), None)
@@ -512,6 +530,10 @@ class ClipManager:
         self.on_capture = None    # Callback (z. B. Ton am Handy, Seite öffnen)
         self.voice_ok = HAVE_AUDIO and voice_available()
         self._voice = _VoiceWorker() if self.voice_ok else None
+        # Titel-/Bildvorschläge nach dem Speichern (clip_ai): Zustand fürs Handy mit eigener Revision
+        self.sg_rev = 0
+        self._sg: dict | None = None
+        self._transcriber = clip_ai.Transcriber() if (HAVE_AUDIO and clip_ai.HAVE_WHISPER) else None
 
     # ---------------------------------------------------------- Aufnahme
     def _cfg(self) -> dict:
@@ -546,6 +568,8 @@ class ClipManager:
             self._preview.stop()
         if self._voice:
             self._voice.stop_if_idle(force=True)
+        if self._transcriber:
+            self._transcriber.release_if_idle(force=True)
 
     def _supervise(self) -> None:
         """Quellen starten und alle 10 s prüfen, ob sich Standardgerät oder Einstellung geändert hat."""
@@ -568,6 +592,11 @@ class ClipManager:
                 log.warning("Clip-Quellen: %s", exc)
             if self._voice:
                 self._voice.stop_if_idle()
+            if self._transcriber:
+                self._transcriber.release_if_idle()
+            sg = self._sg
+            if sg is not None and time.time() - sg["at"] > SUGGEST_TTL_S and sg["state"] != "busy":
+                self._clear_suggest()
             self._stop.wait(10.0)
 
     def _restart(self, sources: list[str]) -> None:
@@ -633,6 +662,7 @@ class ClipManager:
         if peak > 1.0:
             mix /= peak
         self.stop_preview()
+        self._clear_suggest()          # offene Titel-Auswahl weicht dem neuen Clip
         with self._lock:
             self._clip = {"id": uuid.uuid4().hex[:10], "audio": mix, "voice": None,
                           "voice_state": "none" if self.voice_ok else "off", "created": time.time()}
@@ -708,7 +738,76 @@ class ClipManager:
         self.stop_preview()
         entry = self.board.add(out)
         self.discard()
+        self._start_suggest(entry, out)
         return {"ok": True, "sound": entry}
+
+    # ------------------------------------------------ Titel-/Bildvorschläge
+    def _clear_suggest(self) -> None:
+        with self._lock:
+            if self._sg is not None:
+                self._sg = None
+                self.sg_rev += 1
+
+    def _start_suggest(self, entry: dict, audio) -> None:
+        """Nach dem Speichern: Whisper schreibt mit, daraus Titel + Emojis; das Handy zeigt die Auswahl."""
+        c = self._cfg()
+        if self._transcriber is None or not c.get("suggest", True):
+            return
+        sg = {"sid": entry["id"], "name": entry["name"], "state": "busy", "text": "", "titles": [],
+              "emojis": [], "at": time.time()}
+        with self._lock:
+            self._sg = sg
+            self.sg_rev += 1
+
+        def work():
+            t0 = time.time()
+            try:
+                text, lang = self._transcriber.transcribe(audio, SR, c.get("whisper_model", "small"))
+                if text:
+                    self.board.set_meta(sg["sid"], text=text)
+                cli = None
+                if c.get("suggest_claude", True):
+                    from .claude_usage import find_claude_cli
+                    cli = find_claude_cli(self.config.section("claude").get("cli_path", ""))
+                res = clip_ai.suggest(text, lang, cli, bool(cli), c.get("title_model", "haiku"))
+                emojis = [e for e in res["emojis"] if clip_ai.emoji_png(e, 72)]
+                log.info("Vorschläge für %s in %.1f s: „%s“ → %s", sg["name"], time.time() - t0,
+                         text[:80], res["titles"])
+                with self._lock:
+                    if self._sg is not sg:
+                        return               # inzwischen übersprungen oder neuer Clip
+                    sg.update(state="ready", text=text, titles=res["titles"], emojis=emojis, at=time.time())
+                    self.sg_rev += 1
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Vorschläge fehlgeschlagen: %s", exc)
+                if self._sg is sg:
+                    self._clear_suggest()
+
+        threading.Thread(target=work, name="clip-suggest", daemon=True).start()
+
+    def suggest_view(self) -> dict:
+        """Für das Handy (nur bei neuer Revision): Titel und Emoji-Bilder (PNG 72 px, Base64) zur Auswahl."""
+        sg = self._sg
+        if sg is None:
+            return {"id": None}
+        return {"id": sg["sid"], "name": sg["name"], "state": sg["state"], "text": sg["text"][:160],
+                "titles": list(sg["titles"]), "icons": [clip_ai.emoji_b64(e, 72) for e in sg["emojis"]]}
+
+    def pick(self, ti, ii) -> dict:
+        """Auswahl vom Handy: ti = Index in titles (-1 = Name behalten), ii = Index der Emojis (-1 = Welle)."""
+        sg = self._sg
+        if sg is None or sg["state"] != "ready":
+            return {"ok": False, "error": "keine Vorschläge offen"}
+        try:
+            ti, ii = int(ti), int(ii)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "ungültig"}
+        name = sg["titles"][ti] if 0 <= ti < len(sg["titles"]) else None
+        icon = sg["emojis"][ii] if 0 <= ii < len(sg["emojis"]) else ""
+        ok = self.board.set_meta(sg["sid"], name=name, icon=icon)
+        log.info("Sound benannt: %s → %s %s", sg["name"], name or sg["name"], icon or "(Welle)")
+        self._clear_suggest()
+        return {"ok": ok}
 
     def discard(self) -> None:
         self.stop_preview()
@@ -733,6 +832,11 @@ class ClipManager:
             return {"ok": True}
         if op == "voice":
             return self.start_voice(edit)
+        if op == "pick":
+            return self.pick(msg.get("ti", -1), msg.get("ii", -1))
+        if op == "skip":
+            self._clear_suggest()
+            return {"ok": True}
         return {"ok": False, "error": "unbekannt"}
 
     def _set_voice(self, clip: dict, state: str, voice=None) -> None:
@@ -785,6 +889,7 @@ class ClipManager:
             "buffered_s": round(filled / SR, 1) if HAVE_AUDIO else 0,
             "clip_open": self._clip is not None,
             "voice": self.voice_ok,
+            "suggest": self._transcriber is not None,
             "error": self.last_error,
             "dir": self.board.dir,
         }
