@@ -109,6 +109,7 @@ def clean_title(s) -> str:
     return s[:24]
 
 
+_MODEL_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-[]]{0,63}$")   # beginnt nie mit „-“ (keine Option)
 _SYSTEM = (
     "Du benennst Tasten eines privaten Soundboards. Du bekommst das Transkript eines kurzen Audio-Clips. "
     "Antworte NUR mit JSON, ohne Erklärung und ohne Codeblock: "
@@ -123,7 +124,10 @@ def claude_suggest(text: str, lang: str, cli: str, model: str = "haiku", timeout
     cmd = [cli, "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
            "--system-prompt", _SYSTEM, "--output-format", "json"]
     if model:
-        cmd += ["--model", model]
+        if not _MODEL_OK.match(model):       # kommt aus der Konfiguration – nur ein schlichter Modellname
+            log.warning("clips.title_model ungültig – nutze den Standard von Claude Code")
+        else:
+            cmd += ["--model", model]
     prompt = f"Transkript ({lang or '?'}): \"{text[:600]}\""
     try:
         # neutraler Ordner: kein Projekt-CLAUDE.md, keine Projekt-Einstellungen

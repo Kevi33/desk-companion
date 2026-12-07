@@ -52,6 +52,9 @@ class DemoTask(threading.Thread):
             time.sleep(0.4)
 
 
+LOOPBACK_BIND = ("127.0.0.1", "localhost", "::1")
+
+
 def make_handler(app):
     """Erzeugt die Handler-Klasse mit Zugriff auf die Bridge-Komponenten (``app``)."""
 
@@ -186,6 +189,8 @@ def make_handler(app):
                 except ValueError:
                     known_sg = None
             frame, _ = app.state.build_frame(known, known_wx, known_cl, known_sg)
+            if "sg" in frame and app.config.section("server").get("host", "127.0.0.1") not in LOOPBACK_BIND:
+                frame["sg"]["text"] = ""     # im LAN-Modus kein Transkript über das offene /stats
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:

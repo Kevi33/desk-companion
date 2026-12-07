@@ -399,7 +399,8 @@ class Soundboard:
 
     def list(self) -> list[dict]:
         with self._lock:
-            out = [dict(s) for s in self._sounds]
+            # ohne Transkript: die Liste geht an Web-UI und Plugin, der Text bleibt in sounds.json
+            out = [{k: v for k, v in s.items() if k != "text"} for s in self._sounds]
         playing = self._is_playing()
         for s in out:
             s["playing"] = playing and s["id"] == self._playing_id
@@ -771,8 +772,9 @@ class ClipManager:
                     cli = find_claude_cli(self.config.section("claude").get("cli_path", ""))
                 res = clip_ai.suggest(text, lang, cli, bool(cli), c.get("title_model", "haiku"))
                 emojis = [e for e in res["emojis"] if clip_ai.emoji_png(e, 72)]
-                log.info("Vorschläge für %s in %.1f s: „%s“ → %s", sg["name"], time.time() - t0,
-                         text[:80], res["titles"])
+                # nur Eckdaten ins Log – das Transkript selbst gehört nicht in bridge.log
+                log.info("Vorschläge für %s in %.1f s: Sprache %s, %d Zeichen Text, %d Titel, %d Bilder",
+                         sg["name"], time.time() - t0, lang or "?", len(text), len(res["titles"]), len(emojis))
                 with self._lock:
                     if self._sg is not sg:
                         return               # inzwischen übersprungen oder neuer Clip
@@ -805,7 +807,8 @@ class ClipManager:
         name = sg["titles"][ti] if 0 <= ti < len(sg["titles"]) else None
         icon = sg["emojis"][ii] if 0 <= ii < len(sg["emojis"]) else ""
         ok = self.board.set_meta(sg["sid"], name=name, icon=icon)
-        log.info("Sound benannt: %s → %s %s", sg["name"], name or sg["name"], icon or "(Welle)")
+        log.info("Sound benannt: %s (Titel %s, Bild %s)", sg["name"], "gewählt" if name else "behalten",
+                 "Emoji" if icon else "Welle")
         self._clear_suggest()
         return {"ok": ok}
 
