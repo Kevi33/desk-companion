@@ -320,6 +320,7 @@ class BridgeState:
     def api_state(self) -> dict:
         frame, _ = self.build_frame(known_rev=self.config.rev)
         frame.pop("cfg", None)
+        frame.pop("sg", None)     # Titel-/Bildvorschläge (Transkript) gehören nicht ins Web-UI
         cfg = self.config.get()
         return {
             "version": __version__,

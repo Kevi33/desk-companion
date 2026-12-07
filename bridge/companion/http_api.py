@@ -84,9 +84,14 @@ def make_handler(app):
         def _error(self, code: int, msg: str) -> None:
             self._json({"ok": False, "error": msg}, code)
 
+        def _lan(self) -> bool:
+            """LAN-Modus? Maßgeblich ist die Adresse, an die beim Start wirklich gebunden wurde (app.bound_host) –
+            nicht die Konfiguration, die sich zur Laufzeit ändern kann."""
+            bind = getattr(app, "bound_host", None) or app.config.section("server").get("host", "127.0.0.1")
+            return bind not in LOOPBACK_BIND
+
         def _host_ok(self) -> bool:
-            bind = app.config.section("server").get("host", "127.0.0.1")
-            if bind not in ("127.0.0.1", "localhost", "::1"):
+            if self._lan():
                 return True  # LAN-Modus bewusst aktiviert
             host = (self.headers.get("Host") or "").strip().lower()
             if not host:
@@ -189,8 +194,10 @@ def make_handler(app):
                 except ValueError:
                     known_sg = None
             frame, _ = app.state.build_frame(known, known_wx, known_cl, known_sg)
-            if "sg" in frame and app.config.section("server").get("host", "127.0.0.1") not in LOOPBACK_BIND:
-                frame["sg"]["text"] = ""     # im LAN-Modus kein Transkript über das offene /stats
+            if self._lan():
+                # Im LAN-Modus ist /stats für das ganze Netz lesbar: Titel-/Bildvorschläge (enthalten das
+                # Gesagte wörtlich) gehen dann nur über den adb-Push-Kanal ans Handy, nicht über HTTP.
+                frame.pop("sg", None)
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:

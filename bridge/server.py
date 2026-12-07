@@ -142,6 +142,7 @@ def main() -> int:
     host = config.section("server").get("host", "127.0.0.1")
     port = int(config.section("server").get("port", 8080))
     try:
+        app.bound_host = host     # unveränderlich: Grundlage für LAN-Modus-Entscheidungen in http_api
         httpd = BridgeHTTPServer((host, port), make_handler(app))
     except OSError as exc:
         log.error("Port %s:%d ist belegt oder nicht nutzbar (%s). Läuft die Bridge schon?", host, port, exc)

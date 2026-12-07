@@ -618,6 +618,26 @@ class StatsGetTests(unittest.TestCase):
                 h._stats(q)
         self.assertEqual([m["type"] for m in calls], ["status"])
 
+    def test_suggestions_not_served_over_http_in_lan_mode(self):
+        from types import SimpleNamespace
+        from companion import http_api
+        sent = []
+        state = SimpleNamespace(handle_device=lambda *a: None,
+                                build_frame=lambda *a: ({"sgr": 3, "sg": {"id": "x", "text": "geheim", "titles": ["geheim"]}}, 1))
+        with tempfile.TemporaryDirectory() as d:
+            cfg = ConfigStore(os.path.join(d, "c.json"))
+            for bound, expect_sg in (("127.0.0.1", True), ("0.0.0.0", False)):
+                app = SimpleNamespace(config=cfg, state=state, bound_host=bound)
+                handler = http_api.make_handler(app)
+                h = handler.__new__(handler)
+                h._json = lambda obj, code=200: sent.append(obj)
+                h._stats({})
+                self.assertEqual("sg" in sent[-1], expect_sg, bound)
+            # Konfiguration nachträglich auf Loopback gestellt ändert nichts: es zählt die echte Bind-Adresse
+            cfg.update({"server": {"host": "127.0.0.1"}})
+            h._stats({})
+            self.assertNotIn("sg", sent[-1])
+
 
 class ClipSuggestTests(unittest.TestCase):
     """Titel-/Bildvorschläge: Hilfsfunktionen und der Weg Vorschlag → Auswahl → Sound (ohne Whisper/Claude)."""
