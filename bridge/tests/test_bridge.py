@@ -651,6 +651,23 @@ class StatsGetTests(unittest.TestCase):
             self.assertEqual(cfg.section("clips"), before)
             self.assertEqual(cfg.section("display")["clock"], "12h")
             self.assertNotIn("clips", sent[-1]["config"])
+            # Positivliste: Programm-/Ordnerpfade und Server sind im LAN-Modus über HTTP nicht änderbar und nicht sichtbar
+            h._route_post("/api/config", {"claude": {"cli_path": "//fremd/x.exe", "volume": 40},
+                                          "adb": {"path": "//fremd/adb.exe"}, "server": {"port": 9999}})
+            self.assertEqual(cfg.section("claude")["cli_path"], "")
+            self.assertEqual(cfg.section("claude")["volume"], 40)
+            self.assertEqual(cfg.section("adb")["path"], "")
+            self.assertEqual(cfg.section("server")["port"], DEFAULT_CONFIG["server"]["port"])
+            view = sent[-1]["config"]
+            self.assertTrue("adb" not in view and "server" not in view and "cli_path" not in view["claude"])
+            # /stats: Einstellungsseite ohne Clip-Einträge
+            state.build_frame = lambda *a: ({"cfg": cfg.device_config()}, 1)
+            h._stats({})
+            ui = sent[-1]["cfg"]["ui"]
+            self.assertFalse([i for i in ui["items"] if str(i.get("p", "")).startswith("clips.") or i.get("g") == "Sound-Clips"])
+            self.assertFalse([k for k in ui["v"] if k.startswith("clips.")])
+            self.assertTrue(ui["items"])
+            state.build_frame = lambda *a: ({"sgr": 3, "sg": {"id": "x"}}, 1)
             got = []
             state.handle_device = lambda m, t, dv: got.append(m) or {"ok": True}
             h._route_post("/api/device", {"type": "set", "cfg": {"clips": {"dir": "X:/fremd"}, "display": {"clock": "24h"}}})

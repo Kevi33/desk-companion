@@ -103,15 +103,22 @@ def make_handler(app):
         # lesbar noch änderbar – sonst ließe sich z. B. der Sound-Ordner auf eine fremde Freigabe umbiegen.
         def _cfg_view(self) -> dict:
             cfg = app.config.get()
-            if self._lan():
-                cfg = {k: v for k, v in cfg.items() if k != "clips"}
+            if self._lan():      # ohne Clips, Programm-/Ordnerpfade und Server-Einstellungen
+                cfg = {k: v for k, v in cfg.items() if k not in ("clips", "adb", "server")}
+                if isinstance(cfg.get("claude"), dict):
+                    cfg["claude"] = {k: v for k, v in cfg["claude"].items() if k not in ("cli_path", "config_dirs")}
             return cfg
 
         def _cfg_update_allowed(self, partial):
-            """Teilupdate für die Konfiguration; im LAN-Modus ohne den Abschnitt „clips“."""
-            if self._lan() and isinstance(partial, dict) and "clips" in partial:
-                partial = {k: v for k, v in partial.items() if k != "clips"}
-            return partial
+            """Teilupdate für die Konfiguration. Im LAN-Modus gilt eine Positivliste: nur die harmlosen
+            Einstellungen, die auch das Handy ändern darf (device_settings.SETTABLE), ohne „clips“ – also keine
+            Programm- oder Ordnerpfade (claude.cli_path, adb.path …), kein Server, keine Clip-Einstellungen."""
+            if not self._lan():
+                return partial
+            from .device_settings import filter_settable
+            clean = filter_settable(partial)
+            clean.pop("clips", None)
+            return clean
 
         def _host_ok(self) -> bool:
             if self._lan():
@@ -228,6 +235,11 @@ def make_handler(app):
                 # Im LAN-Modus ist /stats für das ganze Netz lesbar: alles zu Sound-Clips (Wellenform,
                 # Vorschläge mit dem Gesagten) geht dann nur über den adb-Push-Kanal ans Handy.
                 strip_clip_keys(frame)
+                ui = (frame.get("cfg") or {}).get("ui")
+                if isinstance(ui, dict):     # auch die Clip-Einstellungen (Gerätenamen, Ordner) der Einstellungsseite
+                    ui["items"] = [i for i in ui.get("items", [])
+                                   if not str(i.get("p", "")).startswith("clips.") and i.get("g") != "Sound-Clips"]
+                    ui["v"] = {k: v for k, v in (ui.get("v") or {}).items() if not k.startswith("clips.")}
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:
