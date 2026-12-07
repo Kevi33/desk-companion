@@ -53,6 +53,14 @@ class DemoTask(threading.Thread):
 
 
 LOOPBACK_BIND = ("127.0.0.1", "localhost", "::1")
+# Alles rund um Sound-Clips (Wellenform, Abspielposition, Vorschläge) – im LAN-Modus nicht über HTTP
+CLIP_FRAME_KEYS = ("sg", "sgr", "cl", "clr", "clp")
+
+
+def strip_clip_keys(frame: dict) -> dict:
+    for k in CLIP_FRAME_KEYS:
+        frame.pop(k, None)
+    return frame
 
 
 def make_handler(app):
@@ -140,7 +148,12 @@ def make_handler(app):
                 if path in ("/", "/index.html"):
                     return self._file("index.html", "text/html; charset=utf-8")
                 if path == "/api/state":
-                    return self._json(app.state.api_state())
+                    st = app.state.api_state()
+                    if self._lan():      # Clip-Daten und Sound-Liste (Titel = Gesagtes) nicht ins Netz
+                        if isinstance(st.get("frame"), dict):
+                            strip_clip_keys(st["frame"])
+                        st["sounds"] = []
+                    return self._json(st)
                 if path == "/api/config":
                     return self._json({"config": app.config.get(), "rev": app.config.rev,
                                        "palette": app.config.palette()})
@@ -196,10 +209,9 @@ def make_handler(app):
                     known_sg = None
             frame, _ = app.state.build_frame(known, known_wx, known_cl, known_sg)
             if self._lan():
-                # Im LAN-Modus ist /stats für das ganze Netz lesbar: Titel-/Bildvorschläge (enthalten das
-                # Gesagte wörtlich) gehen dann nur über den adb-Push-Kanal ans Handy, nicht über HTTP.
-                frame.pop("sg", None)
-                frame.pop("sgr", None)
+                # Im LAN-Modus ist /stats für das ganze Netz lesbar: alles zu Sound-Clips (Wellenform,
+                # Vorschläge mit dem Gesagten) geht dann nur über den adb-Push-Kanal ans Handy.
+                strip_clip_keys(frame)
             self._json(frame)
 
         def _file(self, name: str, ctype: str) -> None:
@@ -320,10 +332,13 @@ def make_handler(app):
             if path == "/api/config/reset":
                 app.config.reset()
                 return self._json({"ok": True, "config": app.config.get()})
+            # Eine Stelle für alle Wege zum Clip-Manager/Soundboard über offenes HTTP: im LAN-Modus gesperrt
+            # (/api/plugin/* ist nicht betroffen – das verlangt den Schlüssel aus plugin_token.txt).
+            clip_route = path.startswith("/api/clips/") or path.startswith("/api/sounds/") or (
+                path == "/api/device" and isinstance(body, dict) and body.get("type") == "clip")
+            if clip_route and self._lan():
+                return self._error(403, "Sound-Clips im LAN-Modus nur über USB bzw. das Stream-Deck-Plugin")
             if path == "/api/device":
-                if self._lan() and isinstance(body, dict) and body.get("type") == "clip":
-                    # Clip-Befehle (Vorhören, Speichern, Titel wählen …) im LAN-Modus nur über den adb-Kanal
-                    return self._error(403, "Clip-Befehle im LAN-Modus nur über USB")
                 dev_id = "poll:" + str(body.get("id", "phone"))[:40]
                 return self._json(app.state.handle_device(body, "poll", dev_id))
             if path == "/api/command":

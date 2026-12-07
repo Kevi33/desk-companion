@@ -640,6 +640,10 @@ class StatsGetTests(unittest.TestCase):
             h._error = lambda code, msg: sent.append({"error": code})
             h._route_post("/api/device", {"type": "clip", "op": "pick", "ti": 0, "ii": 0})
             self.assertEqual((sent[-1], calls), ({"error": 403}, []))
+            for route in ("/api/clips/capture", "/api/clips/discard", "/api/sounds/play", "/api/sounds/delete"):
+                h._route_post(route, {"id": "x"})
+                self.assertEqual(sent[-1], {"error": 403}, route)
+            self.assertEqual(http_api.strip_clip_keys({"cpu": 1, "cl": {}, "clr": 2, "clp": {}, "sg": {}, "sgr": 1}), {"cpu": 1})
             app.bound_host = ""                      # unbekannt = LAN (fail-closed)
             h._route_post("/api/device", {"type": "clip", "op": "skip"})
             self.assertEqual(calls, [])
