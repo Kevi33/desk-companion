@@ -644,6 +644,21 @@ class StatsGetTests(unittest.TestCase):
                 h._route_post(route, {"id": "x"})
                 self.assertEqual(sent[-1], {"error": 403}, route)
             self.assertEqual(http_api.strip_clip_keys({"cpu": 1, "cl": {}, "clr": 2, "clp": {}, "sg": {}, "sgr": 1}), {"cpu": 1})
+            # Clip-Einstellungen: im LAN-Modus über HTTP weder änderbar noch sichtbar
+            app.config = cfg
+            before = dict(cfg.section("clips"))
+            h._route_post("/api/config", {"clips": {"dir": "X:/fremd", "mic": True}, "display": {"clock": "12h"}})
+            self.assertEqual(cfg.section("clips"), before)
+            self.assertEqual(cfg.section("display")["clock"], "12h")
+            self.assertNotIn("clips", sent[-1]["config"])
+            got = []
+            state.handle_device = lambda m, t, dv: got.append(m) or {"ok": True}
+            h._route_post("/api/device", {"type": "set", "cfg": {"clips": {"dir": "X:/fremd"}, "display": {"clock": "24h"}}})
+            self.assertEqual(got[-1]["cfg"], {"display": {"clock": "24h"}})
+            cfg.update({"clips": {"seconds": 30}})
+            h._route_post("/api/config/reset", {})
+            self.assertEqual(cfg.section("clips")["seconds"], 30)
+            state.handle_device = lambda m, t, dv: calls.append(m) or {"ok": True}
             app.bound_host = ""                      # unbekannt = LAN (fail-closed)
             h._route_post("/api/device", {"type": "clip", "op": "skip"})
             self.assertEqual(calls, [])

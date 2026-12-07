@@ -99,6 +99,20 @@ def make_handler(app):
                 return app.bound_host not in LOOPBACK_BIND
             return app.config.section("server").get("host", "127.0.0.1") not in LOOPBACK_BIND   # nur ohne Server (Tests)
 
+        # Sound-Clips im LAN-Modus: Die Einstellungen (Ordner, Geräte, Mikrofon …) sind über offenes HTTP weder
+        # lesbar noch änderbar – sonst ließe sich z. B. der Sound-Ordner auf eine fremde Freigabe umbiegen.
+        def _cfg_view(self) -> dict:
+            cfg = app.config.get()
+            if self._lan():
+                cfg = {k: v for k, v in cfg.items() if k != "clips"}
+            return cfg
+
+        def _cfg_update_allowed(self, partial):
+            """Teilupdate für die Konfiguration; im LAN-Modus ohne den Abschnitt „clips“."""
+            if self._lan() and isinstance(partial, dict) and "clips" in partial:
+                partial = {k: v for k, v in partial.items() if k != "clips"}
+            return partial
+
         def _host_ok(self) -> bool:
             if self._lan():
                 return True  # LAN-Modus bewusst aktiviert
@@ -153,9 +167,11 @@ def make_handler(app):
                         if isinstance(st.get("frame"), dict):
                             strip_clip_keys(st["frame"])
                         st["sounds"] = []
+                        st["clips"] = {"available": bool((st.get("clips") or {}).get("available"))}
+                        st["config"] = self._cfg_view()
                     return self._json(st)
                 if path == "/api/config":
-                    return self._json({"config": app.config.get(), "rev": app.config.rev,
+                    return self._json({"config": self._cfg_view(), "rev": app.config.rev,
                                        "palette": app.config.palette()})
                 if path == "/api/palettes":
                     return self._json(PALETTES)
@@ -326,12 +342,15 @@ def make_handler(app):
                 app.hooks.ingest(body if isinstance(body, dict) else {})
                 return self._json({"ok": True})
             if path == "/api/config":
-                changed, errors = app.config.update(body)
+                changed, errors = app.config.update(self._cfg_update_allowed(body))
                 return self._json({"ok": True, "changed": changed, "errors": errors, "rev": app.config.rev,
-                                   "config": app.config.get(), "palette": app.config.palette()})
+                                   "config": self._cfg_view(), "palette": app.config.palette()})
             if path == "/api/config/reset":
+                keep = dict(app.config.section("clips")) if self._lan() else None
                 app.config.reset()
-                return self._json({"ok": True, "config": app.config.get()})
+                if keep:                 # im LAN-Modus bleiben die Clip-Einstellungen unangetastet
+                    app.config.update({"clips": keep})
+                return self._json({"ok": True, "config": self._cfg_view()})
             # Eine Stelle für alle Wege zum Clip-Manager/Soundboard über offenes HTTP: im LAN-Modus gesperrt
             # (/api/plugin/* ist nicht betroffen – das verlangt den Schlüssel aus plugin_token.txt).
             clip_route = path.startswith("/api/clips/") or path.startswith("/api/sounds/") or (
@@ -339,6 +358,8 @@ def make_handler(app):
             if clip_route and self._lan():
                 return self._error(403, "Sound-Clips im LAN-Modus nur über USB bzw. das Stream-Deck-Plugin")
             if path == "/api/device":
+                if isinstance(body, dict) and body.get("type") == "set":
+                    body = dict(body, cfg=self._cfg_update_allowed(body.get("cfg")))
                 dev_id = "poll:" + str(body.get("id", "phone"))[:40]
                 return self._json(app.state.handle_device(body, "poll", dev_id))
             if path == "/api/command":
