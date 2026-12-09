@@ -103,6 +103,7 @@ class BridgeState:
         self.chime = {"seq": 0, "kind": None, "at": 0.0}
         self.devices: dict[str, dict] = {}
         self.adb = None  # wird von server.py gesetzt
+        self.esp32 = None  # ESP32-Display über USB (serial_link.SerialLink), von server.py gesetzt
         self._frame_cache: tuple[float, dict] | None = None
 
     # ------------------------------------------------------------ Ereignisse
@@ -331,6 +332,7 @@ class BridgeState:
             "gpu_source": self.metrics.gpu.kind,
             "devices": self.device_list(),
             "adb": self.adb.status() if self.adb is not None else {"enabled": False},
+            "esp32": self.esp32.status() if self.esp32 is not None else {"enabled": False},
             "claude_accounts": self.claude.accounts_view(),
             "notifications": self.apps.status_view() if self.apps is not None else {"status": "aus"},
             "weather": self.weather.status() if self.weather is not None else {"enabled": False},

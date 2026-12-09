@@ -1,6 +1,9 @@
 # Hinweise für Claude-Sitzungen
 
 ## Arbeitsweise
+- **Ausnahme Branch `esp32-display`:** Firmware fürs ESP32-Touchdisplay (Nachfolger des Xperia U). Dieser Branch wird
+  **nicht** nach `main` gemergt, bis der Nutzer es sagt (`main` behält die Android-APK). Nur den Branch pushen;
+  `main` bei Bedarf hier hineinmergen, nicht umgekehrt.
 - **Immer in `main` mergen:** Nach jedem Commit auf einem Arbeits-Branch (z. B. `claude/...` im Worktree)
   den Branch ohne Nachfrage in `main` übernehmen. Ist `main` im Haupt-Checkout `F:\Deesk companion`
   ausgecheckt: `git -C "F:/Deesk companion" merge --ff-only --autostash <branch>` (per Bash), damit dort

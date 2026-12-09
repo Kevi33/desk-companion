@@ -134,6 +134,9 @@ def main() -> int:
     app.claude.on_reset = lambda: app.state.ring("reset")
     app.adb = AdbLink(config, app.state)
     app.state.adb = app.adb
+    from companion.serial_link import SerialLink
+    app.esp32 = SerialLink(config, app.state)
+    app.state.esp32 = app.esp32
     # Sound-Clips fürs Stream-Deck-Soundboard (Plugin authentifiziert sich mit plugin_token.txt)
     app.soundboard = Soundboard(config)
     app.clips = ClipManager(config, app.soundboard)
@@ -162,6 +165,7 @@ def main() -> int:
     app.weather.start()
     app.clips.start()
     app.adb.start()
+    app.esp32.start()
     toasts = ToastWatcher(config, app.apps)
     toasts.start()
     resolve_watch = ResolveWatcher(app.tasks)
@@ -196,6 +200,7 @@ def main() -> int:
         toasts.stop()
         resolve_watch.stop()
         app.adb.stop()
+        app.esp32.stop()
         app.claude.stop()
         app.weather.stop()
         app.clips.stop()

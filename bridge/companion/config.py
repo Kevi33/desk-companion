@@ -165,6 +165,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "wake_on_attach": True,
         "auto_reboot_ro": True,    # Handy neu starten, wenn sein Speicher (/data) schreibgeschützt ist
     },
+    "esp32": {
+        "enabled": True,           # ESP32-Touchdisplay über USB (serieller Port) suchen
+        "port": "",                # leer = automatisch (USB-Seriell-Chips der ESP32-Boards)
+        "baud": 2000000,
+        "push_interval_ms": 250,
+    },
     "server": {"host": "127.0.0.1", "port": 8080},
 }
 
@@ -287,6 +293,12 @@ SCHEMA: dict[str, Any] = {
         "root_chmod": BOOL,
         "wake_on_attach": BOOL,
         "auto_reboot_ro": BOOL,
+    },
+    "esp32": {
+        "enabled": BOOL,
+        "port": TEXT,
+        "baud": _num(9600, 12000000, True),
+        "push_interval_ms": _num(50, 2000, True),
     },
     "server": {"host": TEXT, "port": _num(1024, 65535, True)},
 }

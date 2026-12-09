@@ -7,3 +7,4 @@ miniaudio>=1.59
 # Titel-/Bildvorschläge für Clips (optional): Whisper lokal + Emoji-Bilder
 faster-whisper>=1.2
 pillow>=11
+pyserial>=3.5

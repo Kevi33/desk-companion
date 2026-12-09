@@ -863,3 +863,135 @@ class MusicMicTests(unittest.TestCase):
         self.assertFalse(st["on"])
         self.assertTrue(st["error"])
         self.assertFalse(m.set(False)["on"])
+
+
+class SerialLinkTests(unittest.TestCase):
+    """USB-Verbindung zum ESP32-Display: Hallo erkennen, Frames schicken, Rückmeldungen weitergeben."""
+
+    class FakeState:
+        def __init__(self):
+            self.calls = []
+            self.rev = 7
+
+        def build_frame(self, known_rev, known_wx=None, known_cl=None, known_sg=None):
+            frame = {"seq": 1, "cfg_rev": self.rev, "wxr": 3}
+            if known_rev != self.rev:
+                frame["cfg"] = {"x": 1}
+            return frame, self.rev
+
+        def handle_device(self, msg, transport, device_id):
+            self.calls.append((msg, transport, device_id))
+            return {"ok": True}
+
+    class FakeSerial:
+        incoming: list = []
+
+        def __init__(self):
+            self.port = None
+            self.written = b""
+            self.is_open = False
+            self.dtr = self.rts = True
+
+        @property
+        def in_waiting(self):
+            return len(self.incoming[0]) if self.incoming else 0
+
+        def open(self):
+            self.opened_dtr, self.opened_rts = self.dtr, self.rts
+            self.is_open = True
+
+        def read(self, n=1):
+            if not self.incoming:
+                time.sleep(0.01)
+                return b""
+            return self.incoming.pop(0)
+
+        def write(self, data):
+            self.written += data
+            return len(data)
+
+        def close(self):
+            self.is_open = False
+
+    class Cfg:
+        def __init__(self, data):
+            self.data = data
+
+        def section(self, name):
+            return self.data.get(name, {})
+
+    def _link(self, incoming, ports=("COM7",)):
+        from companion import serial_link
+        made = []
+
+        class Mod:
+            @staticmethod
+            def Serial():
+                s = SerialLinkTests.FakeSerial()
+                s.incoming = list(incoming)
+                made.append(s)
+                return s
+
+        class P:
+            def __init__(self, dev, vid):
+                self.device, self.vid = dev, vid
+
+        state = self.FakeState()
+        link = serial_link.SerialLink(self.Cfg({"esp32": {"push_interval_ms": 50}}), state, Mod,
+                                      lambda: [P(d, 0x1A86) for d in ports] + [P("COM1", None)])
+        link.running = True
+        return link, state, made
+
+    def test_line_buffer(self):
+        from companion.serial_link import LineBuffer
+        lb = LineBuffer()
+        self.assertEqual(lb.feed(b'{"a":1}\n{"b"'), [{"a": 1}])
+        self.assertEqual(lb.feed(b':2}\nkaputt\n\n'), [{"b": 2}])
+
+    def test_candidates_only_esp_usb_chips(self):
+        link, _, _ = self._link([])
+        self.assertEqual(link.candidates(), ["COM7"])
+        link.config = self.Cfg({"esp32": {"port": "COM9"}})
+        self.assertEqual(link.candidates(), ["COM9"])
+
+    def test_hello_starts_session_and_frames_flow(self):
+        hello = b'{"type":"hello","kind":"esp32-display","id":"abc","w":800,"h":480}\n'
+        link, state, made = self._link([hello + b'{"type":"status","fps":60}\n'])
+        self.assertTrue(link.probe("COM7"))
+        ser = made[0]
+        self.assertFalse(ser.opened_dtr)          # kein Auto-Reset des ESP32
+        self.assertFalse(ser.opened_rts)
+        time.sleep(0.2)
+        link.stop()
+        lines = [json.loads(x) for x in ser.written.decode().splitlines()]
+        self.assertGreaterEqual(len(lines), 2)
+        self.assertIn("cfg", lines[0])            # erster Frame mit Konfiguration
+        self.assertNotIn("cfg", lines[1])         # danach nur noch bei neuer Revision
+        kinds = [c[0].get("type") for c in state.calls]
+        self.assertEqual(kinds, ["hello", "status"])
+        self.assertTrue(all(c[1] == "usb" and c[2] == "usb:abc" for c in state.calls))
+
+    def test_foreign_device_is_ignored(self):
+        link, _, made = self._link([b"irgendwas anderes\n"])
+        from companion import serial_link
+        old = serial_link.HELLO_WAIT_S
+        serial_link.HELLO_WAIT_S = 0.1
+        try:
+            link.scan_once()
+            self.assertEqual(link.sessions, {})
+            self.assertIn("COM7", link.ignored)
+            self.assertFalse(made[0].is_open)
+            link.scan_once()                      # 60 s Ruhe: nicht erneut öffnen
+            self.assertEqual(len(made), 1)
+        finally:
+            serial_link.HELLO_WAIT_S = old
+
+    def test_resync_resends_config(self):
+        from companion.serial_link import FramePump
+        state = self.FakeState()
+        pump = FramePump(state, "usb:x")
+        self.assertIn(b'"cfg"', pump.frame_bytes())
+        self.assertNotIn(b'"cfg"', pump.frame_bytes())
+        pump.handle({"type": "resync"})
+        self.assertIn(b'"cfg"', pump.frame_bytes())
+        self.assertEqual(state.calls, [])         # resync ist keine Gerätemeldung
