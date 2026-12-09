@@ -102,6 +102,7 @@ def main() -> int:
         print("Bitte die Stream-Dock-Software neu starten, damit das Plugin erscheint.")
     print("\nIn der Stream-Dock-Software unter „Desk Companion“: „Clip aufnehmen“ auf eine Taste ziehen und")
     print("„Sound-Platz“ auf so viele freie Tasten, wie du Sounds haben möchtest.")
+    print("Optional: „Musik ins Mikro“ auf eine Taste – die anderen hören dann YouTube Music über dein Mikro.")
     return 0
 
 
