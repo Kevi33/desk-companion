@@ -1,11 +1,13 @@
 /*
  * Desk Companion Soundboard – Plugin für die Stream-Dock-Software (Ajazz/MiraBox, Elgato-kompatibles SDK).
  *
- * Zwei Aktionen:
+ * Drei Aktionen:
  *  - „Clip aufnehmen“: die Bridge hält die letzten Sekunden PC-Ton fest, das Desk-Companion-Display öffnet
  *    den Schnitt-Editor.
  *  - „Sound-Platz“: freie Plätze holen sich neue Sounds von selbst (der erste sichtbare freie Platz, sortiert
  *    nach Zeile/Spalte). Drücken spielt ab (nochmal drücken stoppt), 2 s halten entfernt den Sound.
+ *  - „Musik ins Mikro“: schaltet ein, dass die anderen die Musik aus dem YouTube-Music-Fenster über dein
+ *    Mikrofon hören (startet das Fenster bei Bedarf). 2 s halten öffnet nur das Fenster.
  *
  * Alles läuft über die Bridge (http://127.0.0.1:8080/api/plugin/*) mit dem Schlüssel aus token.js.
  */
@@ -16,12 +18,15 @@ const BASE = "http://127.0.0.1:" + (typeof DC_PORT !== "undefined" ? DC_PORT : 8
 const TOKEN = typeof DC_TOKEN !== "undefined" ? DC_TOKEN : "";
 const A_CAPTURE = "de.deskcompanion.soundboard.capture";
 const A_SLOT = "de.deskcompanion.soundboard.slot";
+const A_MUSIC = "de.deskcompanion.soundboard.music";
 const LONG_MS = 2000;
 const ACCENT = "#D97757";
 
 let ws = null;
 const slots = {};      // context -> {settings, coords, device, downAt, drawn}
 const captures = {};   // context -> {downAt}
+const musics = {};     // context -> {downAt, drawn}
+let music = null;      // Status „Musik ins Mikro“ von der Bridge
 let sounds = {};       // id -> sound von der Bridge
 let online = false;
 let busy = false;
@@ -162,6 +167,32 @@ function imgCapture(state) {
   return c.toDataURL("image/png");
 }
 
+function imgMusic(m) {
+  const c = canvas(), g = c.getContext("2d");
+  const off = !m, on = !!(m && m.on), live = on && m.active;
+  g.fillStyle = on ? "#3a1d12" : "#111";
+  g.fillRect(0, 0, 144, 144);
+  // zwei Achtelnoten mit Balken
+  const col = off ? "#555" : on ? ACCENT : "#8a8a8a";
+  g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 7;
+  g.beginPath(); g.ellipse(46, 78, 15, 11, -0.4, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(96, 68, 15, 11, -0.4, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(58, 74); g.lineTo(58, 22); g.moveTo(108, 64); g.lineTo(108, 14); g.stroke();
+  g.lineWidth = 12;
+  g.beginPath(); g.moveTo(55, 26); g.lineTo(111, 16); g.stroke();
+  // Pegel (nur wenn wirklich Ton abgegriffen wird)
+  if (live) {
+    const w = Math.round(Math.min(1, (m.level || 0) * 3) * 104);
+    g.fillStyle = "#2a2a2a"; g.fillRect(20, 100, 104, 6);
+    g.fillStyle = "#ffb08f"; g.fillRect(20, 100, w, 6);
+  }
+  g.font = "bold 20px sans-serif";
+  g.textAlign = "center";
+  g.fillStyle = off ? "#777" : on ? (live ? "#fff" : "#ffb08f") : "#bbb";
+  g.fillText(off ? "Bridge aus" : on ? (live ? "IM MIKRO" : "WARTE …") : "MIKRO AUS", 72, 132);
+  return c.toDataURL("image/png");
+}
+
 // ----------------------------------------------------------------- Darstellen
 function renderSlot(ctx) {
   const sl = slots[ctx];
@@ -185,6 +216,18 @@ function renderCaptures(state) {
     if (captures[ctx].drawn !== state) {
       captures[ctx].drawn = state;
       setImage(ctx, imgCapture(state));
+      setTitle(ctx, "");
+    }
+  }
+}
+
+function renderMusic() {
+  const m = online ? (music || { on: false }) : null;
+  const key = m ? [m.on, m.active, Math.round(Math.min(1, (m.level || 0) * 3) * 8)].join(":") : "off";
+  for (const ctx in musics) {
+    if (musics[ctx].drawn !== key) {
+      musics[ctx].drawn = key;
+      setImage(ctx, imgMusic(m));
       setTitle(ctx, "");
     }
   }
@@ -242,11 +285,13 @@ async function poll() {
       }
     }
     lastRev = r.rev;
+    music = r.music || null;
     renderCaptures(r.recording ? "ready" : "off");
   } catch (e) {
     online = false;
     renderCaptures("off");
   } finally {
+    renderMusic();
     for (const ctx in slots) renderSlot(ctx);
     busy = false;
   }
@@ -286,6 +331,18 @@ async function onSlotUp(ctx, heldMs) {
   renderSlot(ctx);
 }
 
+async function onMusicUp(ctx, heldMs) {
+  try {
+    const r = await api("/api/plugin/music", { action: heldMs >= LONG_MS ? "open" : "toggle" });
+    if (!r.ok) showAlert(ctx);
+    else if (heldMs >= LONG_MS) showOk(ctx);
+    if (r.on !== undefined) music = r;
+  } catch (e) {
+    showAlert(ctx);
+  }
+  renderMusic();
+}
+
 // ----------------------------------------------------------- Registrierung
 // eslint-disable-next-line no-unused-vars
 function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent) {
@@ -315,6 +372,24 @@ function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent) {
           break;
         case "keyUp":
           if (slots[ctx]) onSlotUp(ctx, Date.now() - (slots[ctx].downAt || Date.now()));
+          break;
+        default:
+          break;
+      }
+    } else if (d.action === A_MUSIC) {
+      switch (d.event) {
+        case "willAppear":
+          musics[ctx] = { drawn: null };
+          renderMusic();
+          break;
+        case "willDisappear":
+          delete musics[ctx];
+          break;
+        case "keyDown":
+          if (musics[ctx]) musics[ctx].downAt = Date.now();
+          break;
+        case "keyUp":
+          if (musics[ctx]) onMusicUp(ctx, Date.now() - (musics[ctx].downAt || Date.now()));
           break;
         default:
           break;

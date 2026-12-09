@@ -106,6 +106,7 @@ def main() -> int:
     from companion.watchers import ResolveWatcher
     from companion.weather import Weather
     from companion.clips import ClipManager, Soundboard
+    from companion.music_mic import MusicMic
     from companion.state import BridgeState
     from companion.tasks import TaskBoard
 
@@ -136,6 +137,7 @@ def main() -> int:
     # Sound-Clips fürs Stream-Deck-Soundboard (Plugin authentifiziert sich mit plugin_token.txt)
     app.soundboard = Soundboard(config)
     app.clips = ClipManager(config, app.soundboard)
+    app.music = MusicMic(config, app.soundboard)
     app.state.clips = app.clips
     app.plugin_token = _plugin_token()
 
@@ -197,6 +199,7 @@ def main() -> int:
         app.claude.stop()
         app.weather.stop()
         app.clips.stop()
+        app.music.stop()
         metrics.stop()
         httpd.server_close()
         if pid_file:

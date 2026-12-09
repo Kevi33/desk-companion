@@ -800,3 +800,66 @@ class StorageWatchTests(unittest.TestCase):
                 self.assertFalse(link.devices["S1"]["data_ro"])
             finally:
                 adb_link.time.monotonic = orig
+
+
+class MusicMicTests(unittest.TestCase):
+    """„Musik ins Mikro“: nur das eigene YouTube-Music-Fenster (bzw. der Browser) wird abgegriffen."""
+
+    PROFILE = r"C:\Users\x\AppData\Local\DeskCompanion\YouTubeMusic"
+
+    def _procs(self):
+        app = ["msedge.exe", '--user-data-dir="' + self.PROFILE + '"', "--app=https://music.youtube.com/"]
+        return [
+            {"pid": 1, "ppid": 0, "name": "explorer.exe", "cmdline": []},
+            {"pid": 10, "ppid": 1, "name": "msedge.exe", "cmdline": ["msedge.exe"]},
+            {"pid": 11, "ppid": 10, "name": "msedge.exe", "cmdline": ["msedge.exe", "--type=utility"]},
+            {"pid": 12, "ppid": 10, "name": "msedge.exe", "cmdline": ["msedge.exe", "--type=renderer"]},
+            {"pid": 20, "ppid": 1, "name": "msedge.exe", "cmdline": app},
+            {"pid": 21, "ppid": 20, "name": "msedge.exe",
+             "cmdline": ["msedge.exe", "--type=utility", "--user-data-dir=" + self.PROFILE.lower() + "\\"]},
+            {"pid": 30, "ppid": 1, "name": "Discord.exe", "cmdline": ["Discord.exe"]},
+        ]
+
+    def test_app_window_found(self):
+        from companion import music_mic
+        self.assertEqual(music_mic.find_target("app", self._procs(), self.PROFILE), 20)
+
+    def test_browser_excludes_app_window(self):
+        from companion import music_mic
+        self.assertEqual(music_mic.find_target("browser", self._procs(), self.PROFILE), 10)
+
+    def test_nothing_running(self):
+        from companion import music_mic
+        procs = [p for p in self._procs() if p["pid"] < 20 or p["pid"] == 30]
+        self.assertIsNone(music_mic.find_target("app", procs, self.PROFILE))
+        self.assertIsNone(music_mic.find_target("browser", [self._procs()[-1]], self.PROFILE))
+
+    def test_config_accepts_music_keys(self):
+        from companion import device_settings
+        self.assertIn("clips.music_volume", device_settings.SETTABLE)
+        self.assertIn("clips.music_source", device_settings.SETTABLE)
+        store = ConfigStore(os.path.join(tempfile.mkdtemp(), "config.json"))
+        self.assertEqual(store.get()["clips"]["music_source"], "app")
+        store.update({"clips": {"music_volume": 150, "music_source": "browser"}})
+        self.assertEqual(store.get()["clips"]["music_volume"], 100)
+        self.assertEqual(store.get()["clips"]["music_source"], "browser")
+        _, errors = store.update({"clips": {"music_source": "spotify"}})
+        self.assertTrue(errors)
+        self.assertEqual(store.get()["clips"]["music_source"], "browser")
+
+    def test_switch_needs_inject_device(self):
+        from companion import music_mic
+
+        class Board:
+            def mic_inject_device(self):
+                return ""
+
+        class Cfg:
+            def section(self, _):
+                return {}
+
+        m = music_mic.MusicMic(Cfg(), Board())
+        st = m.set(True)
+        self.assertFalse(st["on"])
+        self.assertTrue(st["error"])
+        self.assertFalse(m.set(False)["on"])

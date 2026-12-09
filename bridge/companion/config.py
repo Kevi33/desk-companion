@@ -146,6 +146,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "to_mic": True,            # Soundboard zusätzlich ins Mikrofon spielen (Voicemod „Dummy Output“)
         "mic_inject": "",          # Gerät dafür; leer = automatisch (Voicemod)
         "volume": 100,             # Lautstärke beim Abspielen (%)
+        "music_volume": 60,        # „Musik ins Mikro“: Lautstärke für die anderen (%)
+        "music_source": "app",     # app = eigenes YouTube-Music-Fenster | browser = ganzer Browser
         "suggest": True,           # nach dem Speichern Titel + Bild vorschlagen (Whisper lokal)
         "suggest_claude": True,    # zusätzliche Titel/Emojis von Claude (Claude-Code-CLI; nur der Text geht raus)
         "whisper_model": "small",  # tiny | base | small | medium (größer = genauer, langsamer)
@@ -267,6 +269,8 @@ SCHEMA: dict[str, Any] = {
         "to_mic": BOOL,
         "mic_inject": TEXT,
         "volume": _num(0, 100, True),
+        "music_volume": _num(0, 100, True),
+        "music_source": _enum("app", "browser"),
         "dir": TEXT,
         "suggest": BOOL,
         "suggest_claude": BOOL,

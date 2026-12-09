@@ -19,6 +19,16 @@
       "Controllers": ["Keypad"],
       "UserTitleEnabled": true,
       "SupportedInMultiActions": false
+    },
+    {
+      "UUID": "de.deskcompanion.soundboard.music",
+      "Name": "Musik ins Mikro",
+      "Tooltip": "Die anderen hören die Musik aus dem YouTube-Music-Fenster über dein Mikrofon. Drücken schaltet an/aus, 2 s halten öffnet YouTube Music",
+      "Icon": "images/action_music",
+      "States": [{ "Image": "images/music", "TitleAlignment": "bottom", "FontSize": "10" }],
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": true
     }
   ],
   "Name": "Desk Companion Soundboard",
@@ -29,7 +39,7 @@
   "Icon": "images/category",
   "CodePath": "plugin/index.html",
   "SDKVersion": 1,
-  "Version": "1.0.0",
+  "Version": "1.1.0",
   "URL": "https://github.com/Kevi33/desk-companion",
   "OS": [{ "Platform": "windows", "MinimumVersion": "10" }]
 }

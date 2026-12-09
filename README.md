@@ -488,6 +488,20 @@ The AI voice is optional and large (~1 GB):
 and then `… -m pip install demucs`. Settings: `clips` in `bridge/config.json` (length, devices, microphone,
 output device, volume, folder). The plugin talks to `/api/plugin/*` with a key from `bridge/plugin_token.txt`.
 
+### Music into the mic (YouTube Music)
+
+The Stream Dock key **“Musik ins Mikro”** lets others (Discord etc.) hear your music through your microphone. Only the
+**YouTube Music window** is captured – not other tabs, games or Discord. The bridge starts YouTube Music as a separate
+Edge window with its own profile (`%LOCALAPPDATA%\DeskCompanion\YouTubeMusic`, sign in to Google once). Windows
+delivers exactly that window's audio (process loopback, Windows 10 2004+), and the bridge plays it into the mic input
+like the soundboard (Voicemod “Dummy Output”). You keep hearing the music normally.
+
+- Press: on/off (starts the window if needed). Hold 2 s: just open the window.
+- The key shows “IM MIKRO” with a level bar, “WARTE …” (window not open yet) or “MIKRO AUS”.
+- Settings: `clips.music_volume` (volume for others, default 60 %), `clips.music_source` (`app` = YouTube Music
+  window, `browser` = whole browser). Both also on the display under “Sound-Clips”.
+- Turn off noise suppression (Krisp) in Discord, otherwise music gets filtered out.
+
 ## 7. Case – ready-to-print STL files for Bambu Lab
 
 The STL files are **directly in `enclosure\`** – just drag them into Bambu Studio and print. You don't need

@@ -484,6 +484,21 @@ danach `… -m pip install demucs`. Einstellungen: `clips` in `bridge/config.jso
 Abspielgerät, Lautstärke, Ordner). Das Plugin spricht mit `/api/plugin/*` und einem Schlüssel aus
 `bridge/plugin_token.txt`.
 
+### Musik ins Mikro (YouTube Music)
+
+Die Stream-Dock-Taste **„Musik ins Mikro“** lässt die anderen (Discord & Co.) die Musik über dein Mikrofon hören.
+Abgegriffen wird **nur das YouTube-Music-Fenster**, nicht andere Tabs, Spiele oder Discord. Dafür startet die Bridge
+YouTube Music als eigenes Edge-Fenster mit eigenem Profil (`%LOCALAPPDATA%\DeskCompanion\YouTubeMusic`, einmal
+bei Google anmelden). Windows liefert den Ton genau dieses Fensters (Process Loopback, ab Windows 10 2004), die Bridge
+spielt ihn wie das Soundboard auf den Mikrofon-Eingang (Voicemod „Dummy Output“). Du selbst hörst die Musik
+ganz normal.
+
+- Drücken: an/aus (startet das Fenster, falls es nicht offen ist). 2 s halten: nur das Fenster öffnen.
+- Die Taste zeigt „IM MIKRO“ mit Pegel, „WARTE …“ (Fenster noch nicht offen) oder „MIKRO AUS“.
+- Einstellungen: `clips.music_volume` (Lautstärke für die anderen, Standard 60 %), `clips.music_source`
+  (`app` = YouTube-Music-Fenster, `browser` = ganzer Browser). Beides auch am Display unter „Sound-Clips“.
+- In Discord die Rauschunterdrückung (Krisp) ausschalten, sonst wird Musik weggefiltert.
+
 ## 7. Gehäuse – fertige STL-Dateien für Bambu Lab
 
 Die STL-Dateien liegen **direkt in `enclosure\`** – einfach in Bambu Studio ziehen und drucken. Du brauchst kein

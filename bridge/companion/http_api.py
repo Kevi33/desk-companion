@@ -283,8 +283,10 @@ def make_handler(app):
                 return self._plugin_json({"ok": False, "error": "Clips aus"}, 503)
             if method == "GET" and path == "/api/plugin/sounds":
                 st = clips.status()
+                music = getattr(app, "music", None)
                 return self._plugin_json({"ok": True, "rev": board.rev, "sounds": board.list(),
-                                          "recording": bool(st["sources"]), "clip_open": st["clip_open"]})
+                                          "recording": bool(st["sources"]), "clip_open": st["clip_open"],
+                                          "music": music.status() if music else None})
             body = body if isinstance(body, dict) else {}
             if path == "/api/plugin/capture":
                 return self._plugin_json(clips.capture())
@@ -299,6 +301,16 @@ def make_handler(app):
                 icon = (s or {}).get("icon")
                 return self._plugin_json({"ok": bool(icon), "icon": icon,
                                           "png": clip_ai.emoji_b64(icon, 144) if icon else ""})
+            if path == "/api/plugin/music":
+                # „Musik ins Mikro“: toggle | on | off | open (YouTube-Music-Fenster öffnen)
+                music = getattr(app, "music", None)
+                if music is None:
+                    return self._plugin_json({"ok": False, "error": "nicht verfügbar"}, 503)
+                act = str(body.get("action", "toggle"))
+                if act == "open":
+                    return self._plugin_json(music.open_app())
+                st = music.set(not music.on if act == "toggle" else act == "on")
+                return self._plugin_json({"ok": not st["error"] or st["on"], **st})
             if path == "/api/plugin/remove":
                 return self._plugin_json({"ok": board.delete(str(body.get("id", "")))})
             if path == "/api/plugin/release":
