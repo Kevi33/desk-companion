@@ -586,6 +586,7 @@ Wird beim ersten Start angelegt, vom Web-UI geschrieben und bei Handänderungen 
 | Claude: „Nicht angemeldet“ | `bridge\claude_anmelden.bat` starten – öffnet den Browser, dort selbst anmelden (oder Abschnitt 5). |
 | Display geht nicht aus | „Wach bleiben beim Laden“ aus? BIOS ErP? Im Web-UI „Schlafen“ testen. |
 | Bridge startet nicht (Port belegt) | läuft schon eine? `bridge\stop_bridge.bat`, oder `--port 8081`. |
+| Handy zeigt ständig „… wurde beendet“ (Hangouts, Play Store …) | der Flash-Speicher des Handys hatte Fehler, Android hat `/data` schreibgeschützt eingehängt (`adb shell mount`). Die Bridge prüft das alle 5 min und startet das Handy dann selbst neu (höchstens einmal in 30 min; `adb.auto_reboot_ro`, am Handy unter Einstellungen → Strom). Häufen sich die Fehler, verschleißt der Flash-Speicher. |
 | Anzeige dreht nicht / falsch herum | Web-UI → Display → „Ausrichtung“ auf Auto bzw. fest auf Quer/Hochkant stellen. |
 | Eine deaktivierte App fehlt doch | `bridge\handy_einrichten.bat --rueckgaengig` schaltet alles wieder ein. |
 | Wetter-Seite zeigt „Wetter wird geladen …“ | Die Wetter-Karte im Web-UI zeigt den letzten Fehler; Ort prüfen oder „Aktualisieren“ drücken. |

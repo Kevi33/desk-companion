@@ -744,3 +744,59 @@ class ClipSuggestTests(unittest.TestCase):
             cm._start_suggest(e2, audio)
             cm.handle({"op": "skip"})
             self.assertEqual(cm.board.get(e2["id"])["name"], "Sound 1")
+
+
+class StorageWatchTests(unittest.TestCase):
+    """Speicher-Wächter: /data schreibgeschützt → Handy neu starten, aber nicht in einer Schleife."""
+
+    def test_parse_mount(self):
+        from companion.adb_link import data_read_only
+        ro = "/dev/block/mmcblk0p12 /cache ext4 rw,nosuid 0 0\n/dev/block/mmcblk0p11 /data ext4 ro,nosuid,nodev,noatime 0 0"
+        rw = "/dev/block/mmcblk0p11 /data ext4 rw,nosuid,nodev 0 0"
+        new = "/dev/block/dm-0 on /data type ext4 (ro,seclabel,nosuid)"
+        self.assertTrue(data_read_only(ro))
+        self.assertFalse(data_read_only(rw))
+        self.assertTrue(data_read_only(new))
+        self.assertIsNone(data_read_only("tmpfs /dev tmpfs rw 0 0"))
+
+    def test_reboot_once_then_wait(self):
+        from companion import adb_link
+        with tempfile.TemporaryDirectory() as d:
+            link = adb_link.AdbLink(ConfigStore(os.path.join(d, "c.json")), None)
+            link.adb = "adb"
+            link.devices["S1"] = {"serial": "S1"}
+            calls = []
+            mount = {"out": "/dev/x /data ext4 ro,nosuid 0 0"}
+
+            def fake_run(*args, timeout=8.0):
+                calls.append(args)
+                return 0, mount["out"] if args[-1] == "mount" else ""
+            link._run = fake_run
+            clock = {"t": 1000.0}
+            orig = adb_link.time.monotonic
+            adb_link.time.monotonic = lambda: clock["t"]
+            try:
+                link._check_storage("S1")                     # erste Runde: nur Termin setzen
+                self.assertEqual(calls, [])
+                clock["t"] += link.RO_FIRST_CHECK_S
+                link._check_storage("S1")
+                self.assertIn(("-s", "S1", "reboot"), calls)
+                self.assertEqual(link.auto_reboots, 1)
+                # nach dem Neustart wieder verbunden, gleich wieder schreibgeschützt: kein zweiter Neustart
+                link._check_storage("S1")
+                clock["t"] += link.RO_FIRST_CHECK_S
+                link._check_storage("S1")
+                self.assertEqual(link.auto_reboots, 1)
+                # nach 30 min darf er es noch einmal versuchen
+                clock["t"] += link.RO_REBOOT_GAP_S
+                link._check_storage("S1")
+                self.assertEqual(link.auto_reboots, 2)
+                # Speicher in Ordnung: kein Neustart
+                mount["out"] = "/dev/x /data ext4 rw,nosuid 0 0"
+                link._check_storage("S1")
+                clock["t"] += link.RO_FIRST_CHECK_S + link.RO_REBOOT_GAP_S
+                link._check_storage("S1")
+                self.assertEqual(link.auto_reboots, 2)
+                self.assertFalse(link.devices["S1"]["data_ro"])
+            finally:
+                adb_link.time.monotonic = orig

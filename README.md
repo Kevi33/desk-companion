@@ -590,6 +590,7 @@ Created on first start, written by the web UI and reloaded automatically when ed
 | Claude: “Nicht angemeldet” (not logged in) | run `bridge\claude_anmelden.bat` – opens the browser, log in there yourself (or see section 5). |
 | Display does not turn off | “Stay awake while charging” off? BIOS ErP? Test “Schlafen” (sleep) in the web UI. |
 | Bridge does not start (port in use) | is one already running? `bridge\stop_bridge.bat`, or `--port 8081`. |
+| Phone keeps showing “… has stopped” (Hangouts, Play Store …) | the phone's flash storage failed and Android mounted `/data` read-only (`adb shell mount`). The bridge checks this every 5 min and reboots the phone automatically (at most once per 30 min; `adb.auto_reboot_ro`, also on the phone under Settings → Strom). Repeated failures mean the flash is wearing out. |
 | Display does not rotate / upside down | web UI → Display → “Ausrichtung” to auto or fixed to landscape/portrait. |
 | A disabled app is missing after all | `bridge\handy_einrichten.bat --rueckgaengig` re-enables everything. |
 | Weather page says “Wetter wird geladen …” | the web UI weather card shows the last error; check the location or press “Aktualisieren” (refresh). |

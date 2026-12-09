@@ -161,6 +161,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "push_interval_ms": 300,
         "root_chmod": True,
         "wake_on_attach": True,
+        "auto_reboot_ro": True,    # Handy neu starten, wenn sein Speicher (/data) schreibgeschützt ist
     },
     "server": {"host": "127.0.0.1", "port": 8080},
 }
@@ -281,6 +282,7 @@ SCHEMA: dict[str, Any] = {
         "push_interval_ms": _num(100, 2000, True),
         "root_chmod": BOOL,
         "wake_on_attach": BOOL,
+        "auto_reboot_ro": BOOL,
     },
     "server": {"host": TEXT, "port": _num(1024, 65535, True)},
 }

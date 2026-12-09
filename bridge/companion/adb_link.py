@@ -146,8 +146,29 @@ class PushClient(threading.Thread):
             self.link.state.handle_device(msg, "push", self.serial)
 
 
+def data_read_only(mount_output: str) -> bool | None:
+    """Ist /data laut ``mount`` nur lesbar eingehängt? None = Zeile nicht gefunden.
+
+    Beim Xperia U fällt der alternde Flash-Speicher gelegentlich aus; der Kernel hängt /data dann
+    schreibgeschützt ein und Apps, die etwas speichern wollen, stürzen im Minutentakt ab."""
+    for line in mount_output.splitlines():
+        parts = line.split()
+        # Android 4: "<gerät> /data ext4 ro,nosuid,..."; neueres mount: "<gerät> on /data type ext4 (ro,...)"
+        if "/data" not in parts:
+            continue
+        i = parts.index("/data")
+        rest = parts[i + 1:]
+        opts = rest[1] if len(rest) >= 2 and rest[0] != "type" else (rest[2] if len(rest) >= 3 else "")
+        opts = opts.strip("()")
+        return opts.split(",")[0] == "ro"
+    return None
+
+
 class AdbLink(threading.Thread):
     SCAN_S = 3.0
+    RO_CHECK_S = 300.0          # alle 5 min prüfen, ob /data schreibgeschützt ist
+    RO_FIRST_CHECK_S = 90.0     # erste Prüfung erst nach dem Hochfahren
+    RO_REBOOT_GAP_S = 1800.0    # höchstens ein automatischer Neustart pro 30 min und Gerät
 
     def __init__(self, config, state):
         super().__init__(name="adb-link", daemon=True)
@@ -160,6 +181,9 @@ class AdbLink(threading.Thread):
         self.other_states: dict[str, str] = {}
         self.pushers: dict[str, PushClient] = {}
         self.error = ""
+        self._ro_next: dict[str, float] = {}       # Serial -> nächste Speicherprüfung (monotonic)
+        self._rebooted_at: dict[str, float] = {}   # Serial -> letzter automatischer Neustart (monotonic)
+        self.auto_reboots = 0
 
     # ------------------------------------------------------------- Helfer
     def _run(self, *args: str, timeout: float = 8.0) -> tuple[int, str]:
@@ -217,6 +241,9 @@ class AdbLink(threading.Thread):
                 self._attach(serial)
             for serial in set(self.devices) - online:
                 self._detach(serial)
+            if cfg.get("auto_reboot_ro", True):
+                for serial in list(self.devices):
+                    self._check_storage(serial)
             self._stop.wait(self.SCAN_S)
 
     def stop(self) -> None:
@@ -267,6 +294,35 @@ class AdbLink(threading.Thread):
             threading.Thread(target=self._root_setup, args=(serial,), daemon=True).start()
         if cfg.get("wake_on_attach", True):
             self.broadcast(serial, "wake")
+
+    def _check_storage(self, serial: str) -> None:
+        """Speicher-Wächter: /data schreibgeschützt → Handy neu starten (Android prüft und repariert dabei)."""
+        now = time.monotonic()
+        nxt = self._ro_next.get(serial)
+        if nxt is None:
+            self._ro_next[serial] = now + self.RO_FIRST_CHECK_S
+            return
+        if now < nxt:
+            return
+        self._ro_next[serial] = now + self.RO_CHECK_S
+        rc, out = self._run("-s", serial, "shell", "mount", timeout=10)
+        ro = data_read_only(out) if rc == 0 else None
+        with self._lock:
+            if serial in self.devices:
+                self.devices[serial]["data_ro"] = ro
+        if not ro:
+            return
+        last = self._rebooted_at.get(serial)
+        if last is not None and now - last < self.RO_REBOOT_GAP_S:
+            log.error("Gerät %s: Speicher schon wieder schreibgeschützt (%.0f min nach dem letzten Neustart) – "
+                      "warte bis zum nächsten Versuch", serial, (now - last) / 60)
+            return
+        log.warning("Gerät %s: interner Speicher (/data) ist schreibgeschützt – Apps stürzen ab. Starte das "
+                    "Handy neu (Android prüft und repariert den Speicher dabei).", serial)
+        self._rebooted_at[serial] = now
+        self.auto_reboots += 1
+        self._run("-s", serial, "reboot", timeout=15)
+        self._ro_next.pop(serial, None)   # nach dem Wiederverbinden erst wieder nach RO_FIRST_CHECK_S prüfen
 
     def _root_setup(self, serial: str) -> None:
         rc, out = self._run("-s", serial, "shell", LED_CHMOD, timeout=30)
@@ -320,6 +376,7 @@ class AdbLink(threading.Thread):
             "enabled": self.config.section("adb").get("enabled", True),
             "adb": self.adb,
             "error": self.error if not self.adb or not devs else "",
+            "auto_reboots": self.auto_reboots,
             "devices": devs,
             "other": self.other_states,
         }
