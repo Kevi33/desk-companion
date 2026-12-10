@@ -44,7 +44,9 @@ am Gerät getestet.
 - [ ] Szenen portieren:
   - [x] 3D-Punktfiguren (Kugel und Formen, mit Finger drehbar)
   - [ ] Punktmatrix (bis dahin zeigen „Matrix“ und „Wechsel“ die Formen)
-  - [ ] Stats
+  - [x] Stats (Ringe, Netz, Claude-Limits, Task/Alert, große Uhr; Tippen öffnet den Alert bzw. zeigt 20 s die
+        andere Ansicht, langes Drücken verwirft ihn). Fehlt noch: kleines Wetter in der Kopfzeile und die fliegenden
+        Punkte beim Übergang (bis dahin Überblendung)
   - [ ] Wetter
   - [ ] Handy-Seite
   - [ ] Einstellungen
@@ -57,9 +59,11 @@ am Gerät getestet.
 1. Chip-Revision: `esptool.py chip_id` zeigt sie. Revision 1.x mit `build-rev1` flashen, sonst mit `build`.
 2. Beim Start erscheinen 1,5 s lang Farbbalken Rot, Grün, Blau, Weiß. Sind die Farben vertauscht oder flackert
    das Bild, stimmen Farbreihenfolge oder Pixeltakt nicht (`LCD_PCLK_HZ` in `board_elecrow_p4_50.c`).
-3. Touch: Die Kugel muss sich mit dem Finger drehen lassen. Sonst Adresse und Reset prüfen (GPIO 36 bzw. STC8).
+3. Touch: Die Kugel muss sich mit dem Finger drehen lassen, Tippen wechselt für 20 s in die Stats-Ansicht.
+   Sonst Adresse und Reset prüfen (GPIO 36 bzw. STC8).
 4. Ton: Pegel der Verstärker-Freigabe (`STC8_OUT_AUDIO_SD`) ist geraten. Bleibt es still, umdrehen.
-5. Bilder pro Sekunde: Die Firmware meldet sie im `status` an die Bridge.
+5. Bilder pro Sekunde: Die Firmware meldet sie im `status` an die Bridge. Die Stats-Ansicht zeichnet jedes Bild
+   komplett neu; reicht es nicht für 60, die Flächen per PPA (2D-Beschleuniger des P4) füllen.
 
 ## Firmware (`firmware/`, ESP-IDF, C)
 
@@ -75,12 +79,29 @@ idf.py -p COM7 flash                        # Port des USB-UART
 
 - `board.h`, `board_elecrow_p4_50.c`: Display (RGB, zwei Bildpuffer im PSRAM, Wechsel im V-Sync, kein Kopieren),
   Hintergrundlicht, Touch (GT911) und Ton (I2S). Je Board eine Datei, der Rest ist gleich.
-- `gfx.c`: Zeichnen in den Bildpuffer (RGB565) mit Kantenglättung. Gelöscht wird nur der Bereich, den der Puffer
-  im vorletzten Bild bemalt hat.
+- `gfx.c`: Zeichnen in den Bildpuffer (RGB565) mit Kantenglättung: Punkte, (abgerundete) Rechtecke, Vielecke,
+  Striche. Im Leerlauf wird nur der Bereich gelöscht, den der Puffer im vorletzten Bild bemalt hat.
+- `gfx_text.c`, `font_data.c`: Text in Roboto (wie die App). `font_data.c` erzeugt `tools/make_fonts.py` aus der
+  Roboto-Schrift (Windows: `C:\Windows\Fonts\Roboto-Regular.ttf`); Fett ist mangels Roboto-Bold verdickt, mit
+  `--bold Roboto-Bold.ttf` lässt sich die echte einsetzen. Zwischengrößen werden aus dem nächstgrößeren Satz skaliert.
 - `scene_show.c`: 3D-Punktfiguren, gleiche Formeln wie `ShowScene.java`.
+- `scene_active.c`: Stats-Ansicht, portiert aus `ActiveScene.java` (Werte gleiten wie dort). `frame.c` liest die
+  Frame-Felder dafür, `fmt.c` formatiert Zahlen und Zeiten wie `Fmt.java`.
+- `main.c`: Zeichenschleife, Wechsel Stats ↔ Leerlauf wie `DisplayView` (Alert holt die Stats nach vorn, `idle`
+  der Bridge schaltet zurück) und Gesten.
 - `chime.c`: Hinweistöne, synthetisiert wie `Chime.java`.
 - `config.c`: Konfiguration aus `cfg` (Palette, Tempo, Helligkeit, Nacht, Töne).
 - `link.c`: JSON-Zeilen über den USB-UART mit 2 MBaud: `hello`, `status`, Frames mit cJSON auswerten, bei
   fehlender Konfiguration `resync`. Die Logs der Firmware gehen über die zweite USB-C-Buchse, damit sie die
   Verbindung nicht stören.
 - Später je Szene eine Datei, portiert aus `android-app/…/de/deskcompanion/*Scene.java`.
+
+### Vorschau am PC
+
+Ohne Board lassen sich die Ansichten am PC ansehen: `tools/preview/preview.py` übersetzt die Zeichen-Module mit
+`clang` (z. B. aus dem Android-NDK) nach WebAssembly und lässt sie in Node laufen. Heraus kommen PNGs mit genau den
+Pixeln, die das Display zeigen würde (aktiv mit Task, Alert, große Uhr ohne Claude):
+
+```powershell
+python esp32-display\firmware\tools\preview\preview.py --out vorschau
+```

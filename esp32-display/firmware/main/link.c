@@ -6,6 +6,7 @@
 #include "chime.h"
 #include "cJSON.h"
 #include "config.h"
+#include "frame.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -28,9 +29,11 @@ static const char *TAG = "link";
 
 static char dev_id[18];
 static volatile int fps_now;
+static volatile bool mode_idle = true;
 static SemaphoreHandle_t tx_lock;
 
 void link_set_fps(int fps) { fps_now = fps; }
+void link_set_mode_idle(bool idle) { mode_idle = idle; }
 
 void link_send(const char *json)
 {
@@ -38,6 +41,18 @@ void link_send(const char *json)
     uart_write_bytes(LINK_UART, json, strlen(json));
     uart_write_bytes(LINK_UART, "\n", 1);
     xSemaphoreGive(tx_lock);
+}
+
+void link_action(const char *action, int seq)
+{
+    char buf[160];
+    if (seq >= 0) {
+        snprintf(buf, sizeof(buf), "{\"type\":\"action\",\"id\":\"%s\",\"action\":\"%s\",\"seq\":%d}", dev_id, action,
+                 seq);
+    } else {
+        snprintf(buf, sizeof(buf), "{\"type\":\"action\",\"id\":\"%s\",\"action\":\"%s\"}", dev_id, action);
+    }
+    link_send(buf);
 }
 
 static void send_hello(void)
@@ -90,6 +105,10 @@ static void handle_frame(const cJSON *o)
     live.idle = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "idle"));
     live.linked = true;
     config_set_live(&live);
+
+    static dc_frame_t fr;   // nur der Link-Task schreibt hinein
+    frame_parse(&fr, o, now_ms());
+    frame_store(&fr);
 
     const cJSON *ch = cJSON_GetObjectItemCaseSensitive(o, "chime");
     if (cJSON_IsObject(ch)) {
@@ -163,7 +182,7 @@ static void link_task(void *arg)
             dc_config_t c;
             dc_live_t live;
             config_get(&c, &live);
-            send_status(true, live.idle ? "idle" : "active", c.rev);
+            send_status(true, mode_idle ? "idle" : "active", c.rev);
             next_status = now + STATUS_MS;
         }
     }

@@ -10,8 +10,13 @@ typedef struct {
     uint32_t dots[CFG_MAXPAL];
     int weights[CFG_MAXPAL];
     int ndots;
+    uint32_t accent;        // palette.accent (Alert-Banner, Spinner), sonst dots[0]
     float speed;            // anim.speed 0.2..3
     char idle[12];          // anim.idle: matrix | kugel | formen | wechsel
+    int morph_ms;           // anim.morph_ms: Übergang Stats <-> Leerlauf
+    char clock[4];          // display.clock: 24h | 12h | off
+    bool pace;              // display.pace_marker
+    bool m_cpu, m_gpu, m_ram, m_net, m_tasks, m_claude;   // metrics.*: Kacheln an/aus
     float brightness;       // display.brightness 0.05..1
     float night_brightness; // night.display_brightness
     bool night_mute;        // night.mute

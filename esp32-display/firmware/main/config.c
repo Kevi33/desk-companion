@@ -12,25 +12,6 @@ static SemaphoreHandle_t lock;
 
 static float clampf(double v, double lo, double hi) { return (float)(v < lo ? lo : (v > hi ? hi : v)); }
 
-void config_defaults(dc_config_t *c)
-{
-    memset(c, 0, sizeof(*c));
-    c->rev = -1;
-    const uint32_t dots[4] = {0xD95B26, 0xA8D5F2, 0x4A6B82, 0x2C353D};
-    const int w[4] = {3, 4, 4, 2};
-    c->ndots = 4;
-    memcpy(c->dots, dots, sizeof(dots));
-    memcpy(c->weights, w, sizeof(w));
-    c->speed = 1.f;
-    strcpy(c->idle, "matrix");
-    c->brightness = 0.85f;
-    c->night_brightness = 0.12f;
-    c->night_mute = true;
-    c->sound_alert = true;
-    c->sound_reset = false;
-    c->volume = 70;
-}
-
 static uint32_t parse_hex(const char *s, uint32_t fallback)
 {
     if (!s) return fallback;
@@ -71,6 +52,7 @@ void config_parse(dc_config_t *c, const cJSON *o)
             }
             c->ndots = n;
         }
+        c->accent = parse_hex(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "accent")), c->dots[0]);
     }
     const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "anim");
     if (cJSON_IsObject(a)) {
@@ -80,6 +62,7 @@ void config_parse(dc_config_t *c, const cJSON *o)
             strncpy(c->idle, idle, sizeof(c->idle) - 1);
             c->idle[sizeof(c->idle) - 1] = 0;
         }
+        c->morph_ms = (int)clampf(num(a, "morph_ms", 1000), 300, 3000);
     }
     const cJSON *n = cJSON_GetObjectItemCaseSensitive(o, "night");
     if (cJSON_IsObject(n)) {
@@ -87,7 +70,21 @@ void config_parse(dc_config_t *c, const cJSON *o)
         c->night_mute = flag(n, "mute", true);
     }
     const cJSON *ds = cJSON_GetObjectItemCaseSensitive(o, "display");
-    if (cJSON_IsObject(ds)) c->brightness = clampf(num(ds, "brightness", 0.85), 0.05, 1);
+    if (cJSON_IsObject(ds)) {
+        c->brightness = clampf(num(ds, "brightness", 0.85), 0.05, 1);
+        const char *clk = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ds, "clock"));
+        strcpy(c->clock, clk && (!strcmp(clk, "12h") || !strcmp(clk, "off")) ? clk : "24h");
+        c->pace = flag(ds, "pace_marker", true);
+    }
+    const cJSON *m = cJSON_GetObjectItemCaseSensitive(o, "metrics");
+    if (cJSON_IsObject(m)) {
+        c->m_cpu = flag(m, "cpu", true);
+        c->m_gpu = flag(m, "gpu", true);
+        c->m_ram = flag(m, "ram", true);
+        c->m_net = flag(m, "net", true);
+        c->m_tasks = flag(m, "tasks", true);
+        c->m_claude = flag(m, "claude", true);
+    }
     const cJSON *s = cJSON_GetObjectItemCaseSensitive(o, "sound");
     if (cJSON_IsObject(s)) {
         c->sound_alert = flag(s, "alert", true);

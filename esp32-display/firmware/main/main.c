@@ -1,21 +1,28 @@
 // Desk Companion – Firmware fürs ESP32-P4-Touchdisplay (Nachfolger der Android-App aufs Xperia U).
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "board.h"
 #include "chime.h"
 #include "config.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "frame.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gfx.h"
 #include "link.h"
+#include "scene_active.h"
 #include "scene_show.h"
 
 static const char *TAG = "main";
 
 // Beim Start kurz Farbbalken zeigen (Rot, Grün, Blau, Weiß): prüft Farbreihenfolge und Pixeltakt am neuen Board
 #define BOOT_TEST_PATTERN 1
+
+#define PEEK_MS 20000        // Tippen zeigt die jeweils andere Ansicht so lange
+#define TAP_SLOP 22          // Pixel Bewegung, ab der aus Tippen Wischen wird (wie die App)
+#define LONG_PRESS_MS 750
 
 static int64_t now_us(void) { return esp_timer_get_time(); }
 
@@ -48,20 +55,115 @@ static int idle_mode(const char *idle)
     return strcmp(idle, "kugel") == 0 ? SHOW_KUGEL : SHOW_FORMEN;
 }
 
+static float smoothstep(float e0, float e1, float x)
+{
+    float t = (x - e0) / (e1 - e0);
+    t = t < 0.f ? 0.f : (t > 1.f ? 1.f : t);
+    return t * t * (3.f - 2.f * t);
+}
+
+// ------------------------------------------------------------ Stats <-> Leerlauf (wie DisplayView)
+static struct {
+    bool target_idle;
+    float morph;                  // 0 = Stats, 1 = Leerlauf-Animation
+    float morph_from, morph_t, morph_dur;
+    bool morphing;
+    int64_t peek_until;
+    bool peek_idle;
+    int dismissed_seq, opened_seq;
+    dc_frame_t frame;
+    bool has_frame;
+} ui = {.target_idle = true, .morph = 1.f, .dismissed_seq = -1, .opened_seq = -1};
+
+static bool effective_idle(bool linked, int64_t now_ms)
+{
+    if (!linked || !ui.has_frame) return true;
+    if (ui.frame.has_alert) return false;
+    if (now_ms < ui.peek_until) return ui.peek_idle;
+    return ui.frame.idle;
+}
+
+static void start_morph(bool to_idle, int morph_ms)
+{
+    ui.target_idle = to_idle;
+    ui.morph_from = ui.morph;
+    float to = to_idle ? 1.f : 0.f;
+    ui.morph_dur = fmaxf(0.12f, morph_ms / 1000.f * fabsf(to - ui.morph_from));
+    ui.morph_t = 0.f;
+    ui.morphing = true;
+}
+
+static void step_morph(float dt)
+{
+    if (!ui.morphing) return;
+    ui.morph_t += dt;
+    float x = ui.morph_t / ui.morph_dur;
+    if (x >= 1.f) {
+        x = 1.f;
+        ui.morphing = false;
+    }
+    float e = (1.f - cosf(x * 3.14159265f)) / 2.f;   // AccelerateDecelerateInterpolator
+    float to = ui.target_idle ? 1.f : 0.f;
+    ui.morph = ui.morph_from + (to - ui.morph_from) * e;
+}
+
+/** Neuer Frame von der Bridge: lokal schon weggewischte oder geöffnete Alerts berücksichtigen. */
+static void take_frame(const dc_frame_t *f)
+{
+    ui.frame = *f;
+    ui.has_frame = true;
+    if (ui.frame.has_alert && ui.frame.alert.seq == ui.dismissed_seq) ui.frame.has_alert = false;
+    if (ui.frame.has_alert && ui.frame.alert.seq == ui.opened_seq) ui.frame.alert.opened = true;
+    active_on_frame(&ui.frame);
+}
+
+static void on_tap(int64_t now_ms)
+{
+    if (ui.has_frame && ui.frame.has_alert) {
+        // Bridge holt das wartende Programm am PC nach vorn; erledigt wird automatisch
+        ui.opened_seq = ui.frame.alert.seq;
+        ui.frame.alert.opened = true;
+        active_on_frame(&ui.frame);
+        link_action("focus", ui.opened_seq);
+    } else {
+        ui.peek_idle = !ui.target_idle;   // kurz die andere Ansicht zeigen
+        ui.peek_until = now_ms + PEEK_MS;
+    }
+}
+
+static void on_long_press(void)
+{
+    if (ui.has_frame && ui.frame.has_alert) {
+        ui.dismissed_seq = ui.frame.alert.seq;
+        ui.frame.has_alert = false;
+        active_on_frame(&ui.frame);
+        link_action("dismiss", ui.dismissed_seq);
+    } else {
+        link_action("long_press", -1);
+    }
+}
+
 static void render_task(void *arg)
 {
     show_init(BOARD_W, BOARD_H);
+    active_init(BOARD_W, BOARD_H);
     if (BOOT_TEST_PATTERN) test_pattern();
 
     uint16_t *bufs[2] = {NULL, NULL};
     gfx_box_t dirty[2];
+    const gfx_box_t all = {0, 0, BOARD_W, BOARD_H};
     gfx_box_clear(&dirty[0]);
     gfx_box_clear(&dirty[1]);
 
-    uint32_t cfg_seen = 0;
+    uint32_t cfg_seen = 0, frame_seen = 0;
     int bright_set = -1;
-    bool was_touch = false;
-    int tx0 = 0, ty0 = 0;
+    bool ever_linked = false, was_linked = false;
+    float dim = 0.55f;
+    struct {
+        bool down, moved, long_fired;
+        int x0, y0, lx, ly;
+        int64_t t0;
+    } touch = {0};
     int64_t last = now_us(), fps_t0 = last;
     int frames = 0;
 
@@ -74,6 +176,7 @@ static void render_task(void *arg)
             show_configure(c.dots, c.weights, c.ndots, c.speed);
             int m = idle_mode(c.idle);
             if (m != show_mode()) show_set_mode(m);
+            active_set_config(&c);
         }
         int bright = (int)lroundf((live.night ? c.night_brightness : c.brightness) * 100.f);
         if (bright != bright_set) {
@@ -81,30 +184,83 @@ static void render_task(void *arg)
             board_set_brightness(bright);
         }
 
-        int tx, ty;
-        bool touching = board_touch(&tx, &ty);
-        if (touching) {
-            if (was_touch) show_drag((float)(tx - tx0), (float)(ty - ty0), now_us() / 1000);
-            tx0 = tx;
-            ty0 = ty;
-        } else if (was_touch) {
-            show_release();
-        }
-        was_touch = touching;
-
-        int64_t now = now_us();
+        int64_t now = now_us(), now_ms = now / 1000;
         float dt = (now - last) / 1e6f;
         last = now;
         if (dt > 0.1f) dt = 0.1f;
+
+        // Bridge da? Sonst Wartetext wie in der App und Leerlauf gedämpft
+        if (live.linked != was_linked) {
+            was_linked = live.linked;
+            if (live.linked) ever_linked = true;
+            active_set_waiting(live.linked ? NULL
+                                           : (ever_linked ? "Verbindung zum PC unterbrochen …" : "Warte auf PC …"));
+        }
+        dim += ((live.linked ? 1.f : 0.55f) - dim) * fminf(1.f, dt * 4.f);
+
+        dc_frame_t fr;
+        if (frame_fetch(&fr, &frame_seen)) take_frame(&fr);
+
+        // Touch: Wischen dreht die Figur, Tippen öffnet den Alert bzw. zeigt kurz die andere Ansicht,
+        // langes Drücken verwirft den Alert
+        bool idle_shown = ui.morph > 0.5f;
+        int tx, ty;
+        bool touching = board_touch(&tx, &ty);
+        if (touching && !touch.down) {
+            touch.down = true;
+            touch.moved = touch.long_fired = false;
+            touch.x0 = touch.lx = tx;
+            touch.y0 = touch.ly = ty;
+            touch.t0 = now_ms;
+        } else if (touching) {
+            if (!touch.moved && (abs(tx - touch.x0) > TAP_SLOP || abs(ty - touch.y0) > TAP_SLOP)) touch.moved = true;
+            if (touch.moved && idle_shown) show_drag((float)(tx - touch.lx), (float)(ty - touch.ly), now_ms);
+            if (!touch.moved && !touch.long_fired && now_ms - touch.t0 >= LONG_PRESS_MS) {
+                touch.long_fired = true;
+                on_long_press();
+            }
+            touch.lx = tx;
+            touch.ly = ty;
+        } else if (touch.down) {
+            touch.down = false;
+            if (touch.moved) {
+                if (idle_shown) show_release();
+            } else if (!touch.long_fired) {
+                on_tap(now_ms);
+            }
+        }
+
+        bool want_idle = effective_idle(live.linked, now_ms);
+        if (want_idle != ui.target_idle) start_morph(want_idle, c.morph_ms);
+        step_morph(dt);
+        link_set_mode_idle(ui.morph > 0.5f);
         show_step(dt);
+        active_step(dt, now_ms);
 
         uint16_t *fb = board_back_buffer();
         int idx = fb == bufs[0] ? 0 : (fb == bufs[1] ? 1 : (bufs[0] ? 1 : 0));
         bufs[idx] = fb;
         gfx_buf_t b = {fb, BOARD_W, BOARD_H};
-        gfx_fill(&b, &dirty[idx], 0);      // nur löschen, was dieser Puffer zuletzt gezeigt hat
-        gfx_box_clear(&dirty[idx]);
-        show_draw(&b, 1.f, &dirty[idx]);
+        float m = ui.morph;
+        if (!ui.morphing && m >= 0.999f) {
+            // Leerlauf: nur löschen, was dieser Puffer zuletzt gezeigt hat
+            gfx_fill(&b, &dirty[idx], 0);
+            gfx_box_clear(&dirty[idx]);
+            show_draw(&b, dim, &dirty[idx]);
+        } else {
+            // Stats (und Überblendung): ganzes Bild neu
+            gfx_fill(&b, &all, 0);
+            dirty[idx] = all;
+            // TODO: Punkte aus den Ringen in die Figur fliegen lassen (Morph-Anker wie ActiveScene.anchors)
+            float aa = ui.target_idle ? 1.f - smoothstep(0.f, 0.45f, m) : smoothstep(0.55f, 1.f, 1.f - m);
+            if (aa > 0.01f) active_draw(&b, aa);
+            float idle_dim = dim * smoothstep(0.3f, 1.f, m);
+            if (idle_dim > 0.01f) {   // sonst lägen fast schwarze Punkte auf den Karten
+                gfx_box_t scratch;
+                gfx_box_clear(&scratch);
+                show_draw(&b, idle_dim, &scratch);
+            }
+        }
         board_present(fb);
 
         frames++;
@@ -123,5 +279,5 @@ void app_main(void)
     ESP_ERROR_CHECK(board_init());
     chime_init();
     link_start();
-    xTaskCreatePinnedToCore(render_task, "render", 8192, NULL, 6, NULL, 1);
+    xTaskCreatePinnedToCore(render_task, "render", 12288, NULL, 6, NULL, 1);
 }
