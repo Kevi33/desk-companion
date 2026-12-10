@@ -22,6 +22,17 @@ nur am USB-Kabel des PCs und startet in 1–2 s.
 - Ton: Verstärker NS4168 (I2S) mit Lautsprecheranschluss „SPK“ (PH2.0, 2-polig). Ein Lautsprecher liegt nicht
   bei. Bestellt ist der AZDelivery-Minilautsprecher 3 W / 8 Ω mit JST-PH2.0-Stecker. Damit laufen die
   Hinweistöne wie beim Handy (`Chime.java`: Glaston bei Alert, hellerer Ton bei Limit-Reset bzw. Build fertig).
+- Zwei Lautsprecher: Der Nutzer hat zwei der AZDelivery-Lautsprecher. Der NS4168 ist ein Mono-Verstärker mit nur
+  einem Ausgang. Beide Lautsprecher parallel an „SPK“ ergeben 4 Ω; dafür ist der NS4168 ausgelegt (2,5 W an 5 V).
+  Beide spielen dann denselben Ton, und es wird etwas lauter. Polung bei beiden gleich, sonst löschen sie sich aus.
+  Echtes Stereo bräuchte einen zweiten I2S-Verstärker (z. B. MAX98357A) an freien Pins, für Hinweistöne unnötig.
+- LED-Leiste (geplant, ersetzt die LEDs des Xperia): adressierbarer Streifen WS2812B oder SK6812 mit 5 V, dicht
+  (144 LEDs/m), z. B. 15–20 cm (≈ 22–29 LEDs). Der ESP32-P4 treibt ihn über RMT (`espressif/led_strip`); ein
+  Bild für 30 LEDs dauert unter 1 ms, 60 Bilder/s sind leicht. Anzeigen wie in `LedController.java`
+  (Task-Fortschritt als Ladebalken, Last, Claude arbeitet, Alert blinkt, Palette im Leerlauf), nur je LED einzeln.
+  Anschluss: 5 V und GND vom GPIO-Header, Daten an einen freien Pin (z. B. IO26 laut espboards.dev; am Schaltplan
+  prüfen). Strom: Das Board will 5 V / 2 A, also die Helligkeit in der Firmware begrenzen (≈ 30 LEDs bei 40 %
+  ≈ 0,4 A). Ein 330-Ω-Widerstand in der Datenleitung und ein Kondensator (≈ 470 µF) an 5 V schützen den Streifen.
 - Zwei USB-C-Buchsen: UART-Adapter (Flashen und Verbindung zur Bridge) und USB 2.0 Device (Logs der Firmware).
 - Strom: 5 V / 2 A laut Hersteller. Ein normaler USB-A-Port am PC liefert oft nur 0,5–0,9 A. Besser ist ein
   USB-C-Port am PC oder ein Hub mit eigenem Netzteil.
@@ -52,7 +63,9 @@ am Gerät getestet.
   - [ ] Einstellungen
   - [ ] Clip-Editor
   - [ ] Auswahl
-- [ ] Gehäuse fürs 5"-Board
+- [ ] Gehäuse fürs 5"-Board: Platz für zwei Lautsprecher (je mit Schallöffnungen) und eine LED-Leiste mit
+      milchigem Streifen davor; Öffnungen für beide USB-C-Buchsen
+- [ ] LED-Leiste (WS2812B/SK6812) in der Firmware
 
 ## Am echten Board prüfen
 
