@@ -11,7 +11,7 @@
 
 static const int G[K] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1};
 static const float SIZE[K] = {1.f, .95f, .9f, .85f, 1.f, .95f, .95f, .8f, .95f, 1.3f, 1.f, .95f};
-static const float HOLD_S = 7.f, MORPH_S = 1.8f, STAGGER_S = 0.6f;
+static const float ENTER_S = 1.5f, HOLD_S = 7.f, MORPH_S = 1.8f, STAGGER_S = 0.6f;
 static const float CAM = 3.2f;
 
 static float W = 800.f, H = 480.f;
@@ -37,6 +37,12 @@ static int64_t lastDragMs;
 static float gx[N], gy[N], gr[N], gz[N];
 static uint32_t gc[N];
 static int order[N];
+// Angezeigte Punkte (mit Übergang aus der Matrix bzw. zurück) und Übergangsziele
+static float x[N], y[N], r[N], fx[N], fy[N], fr[N], lx[N], ly[N], lr[N], stag[N];
+static uint32_t col[N], fc[N], lc[N];
+static int x_order[N];
+static float enterT = 99.f, leaveT;
+static bool leaving;
 
 static int rnd(int n) { return (int)(esp_random() % (uint32_t)n); }
 
@@ -381,6 +387,32 @@ void show_step(float dt)
         if (shapeA == WAVE || shapeB == WAVE) update_wave();
     }
     project();
+    enterT += dt;
+    if (enterT > 99.f) enterT = 99.f;
+    if (leaving) leaveT += dt;
+    for (int i = 0; i < N; i++) {
+        float px = gx[i], py = gy[i], pr = gr[i];
+        uint32_t pc = gc[i];
+        float d = STAGGER_S * i / N;
+        if (enterT < ENTER_S + STAGGER_S) {
+            float e = ease((enterT - d) / ENTER_S);
+            px = fx[i] + (px - fx[i]) * e;
+            py = fy[i] + (py - fy[i]) * e;
+            pr = fr[i] + (pr - fr[i]) * e;
+            pc = gfx_lerp(fc[i], pc, e);
+        }
+        if (leaving) {
+            float e = ease((leaveT - d) / ENTER_S);
+            px += (lx[i] - px) * e;
+            py += (ly[i] - py) * e;
+            pr += (lr[i] - pr) * e;
+            pc = gfx_lerp(pc, lc[i], e);
+        }
+        x[i] = px;
+        y[i] = py;
+        r[i] = pr;
+        col[i] = pc;
+    }
     for (int i = 1; i < N; i++) {   // hinten zuerst (fast sortiert → Einfügesortieren)
         int v = order[i], j = i - 1;
         while (j >= 0 && gz[order[j]] > gz[v]) {
@@ -395,6 +427,88 @@ void show_draw(gfx_buf_t *b, float dim, gfx_box_t *dirty)
 {
     for (int k = 0; k < N; k++) {
         int i = order[k];
-        gfx_dot(b, gx[i], gy[i], gr[i], dim >= 1.f ? gc[i] : gfx_shade(gc[i], dim), dirty);
+        if (r[i] < 0.35f) continue;
+        gfx_dot(b, x[i], y[i], r[i], dim >= 1.f ? col[i] : gfx_shade(col[i], dim), dirty);
+    }
+}
+
+// ------------------------------------------------------------ Übergänge (wie ShowScene.java)
+void show_enter_from(const float *sx, const float *sy, float sr, const float *sscale, const uint32_t *scol, int n)
+{
+    if (n < 1) n = 1;
+    for (int i = 0; i < N; i++) {
+        int j = i % n;
+        fx[i] = sx[j];
+        fy[i] = sy[j];
+        fr[i] = i < n ? sr * (sscale ? sscale[j] : 1.f) : 0.f;
+        fc[i] = scol[j];
+    }
+    enterT = 0.f;
+    leaving = false;
+}
+
+void show_switch_to(int m)
+{
+    memcpy(fx, x, sizeof(x));
+    memcpy(fy, y, sizeof(y));
+    memcpy(fr, r, sizeof(r));
+    memcpy(fc, col, sizeof(col));
+    show_set_mode(m);
+    enterT = 0.f;
+    leaving = false;
+}
+
+void show_leave_to(const float *dx, const float *dy, float dr, const float *dscale, const uint32_t *dcol, int n)
+{
+    if (n < 1) n = 1;
+    for (int i = 0; i < N; i++) {
+        int j = i % n;
+        lx[i] = dx[j];
+        ly[i] = dy[j];
+        lr[i] = i < n ? dr * (dscale ? dscale[j] : 1.f) : 0.f;
+        lc[i] = dcol[j];
+    }
+    leaving = true;
+    leaveT = 0.f;
+}
+
+void show_snap(void)
+{
+    enterT = 99.f;
+    leaving = false;
+}
+
+bool show_leaving(void) { return leaving; }
+bool show_leave_done(void) { return leaving && leaveT >= ENTER_S + STAGGER_S; }
+void show_cancel_leave(void) { leaving = false; }
+int show_count(void) { return N; }
+const int *show_x_order(void) { return x_order; }
+
+void show_sort_by_x(void)
+{
+    for (int i = 0; i < N; i++) x_order[i] = i;
+    for (int i = 1; i < N; i++) {
+        int v = x_order[i], j = i - 1;
+        while (j >= 0 && x[x_order[j]] > x[v]) {
+            x_order[j + 1] = x_order[j];
+            j--;
+        }
+        x_order[j + 1] = v;
+    }
+    for (int k = 0; k < N; k++) stag[x_order[k]] = (float)k / N;
+}
+
+void show_draw_morph(gfx_buf_t *b, float m, const float *ax, const float *ay, const float *ar, const uint32_t *acol)
+{
+    gfx_box_t scratch;
+    gfx_box_clear(&scratch);
+    for (int k = 0; k < N; k++) {
+        int i = order[k];
+        float u = (m - 0.3f * stag[i]) / 0.7f;
+        float e = ease(u);
+        float cu = u <= 0.f ? 0.f : (u >= 1.f ? 1.f : u * u * (3.f - 2.f * u));
+        float rr = ar[i] + (r[i] - ar[i]) * e;
+        if (rr < 0.35f) continue;
+        gfx_dot(b, ax[i] + (x[i] - ax[i]) * e, ay[i] + (y[i] - ay[i]) * e, rr, gfx_lerp(acol[i], col[i], cu), &scratch);
     }
 }

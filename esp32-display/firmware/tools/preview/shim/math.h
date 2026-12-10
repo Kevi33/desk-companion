@@ -9,3 +9,5 @@ double floor(double), ceil(double), fabs(double), sqrt(double), fmin(double, dou
 float sinf(float), cosf(float), powf(float, float), expf(float), atan2f(float, float), fmodf(float, float);
 double sin(double), cos(double), pow(double, double), fmod(double, double), atan2(double, double);
 long lroundf(float);
+double cbrt(double), acos(double), asin(double), tan(double), exp(double), log(double), atan(double), hypot(double, double);
+float acosf(float), asinf(float), tanf(float), logf(float), atanf(float), hypotf(float, float);

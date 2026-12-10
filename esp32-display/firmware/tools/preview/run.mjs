@@ -5,12 +5,14 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const [wasmPath, outDir] = process.argv.slice(2);
-const NAMES = ['aktiv', 'alert', 'uhr'];
+const NAMES = ['stats_aktiv', 'stats_alert', 'stats_uhr', 'matrix', 'morph_matrix', 'morph_kugel', 'kugel'];
 
 const math = {
   sinf: Math.sin, cosf: Math.cos, powf: Math.pow, expf: Math.exp, atan2f: Math.atan2,
   sin: Math.sin, cos: Math.cos, pow: Math.pow, exp: Math.exp, atan2: Math.atan2,
   fmodf: (a, b) => a % b, fmod: (a, b) => a % b,
+  cbrt: Math.cbrt, acos: Math.acos, asin: Math.asin, tan: Math.tan, log: Math.log, atan: Math.atan, hypot: Math.hypot,
+  acosf: Math.acos, asinf: Math.asin, tanf: Math.tan, logf: Math.log, atanf: Math.atan, hypotf: Math.hypot,
 };
 const env = new Proxy(math, {
   get: (t, name) => t[name] ?? (() => { throw new Error(`Vorschau: ${String(name)} fehlt`); }),
@@ -47,7 +49,7 @@ NAMES.forEach((name, k) => {
     const r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
     rgb[i * 3] = (r << 3) | (r >> 2); rgb[i * 3 + 1] = (g << 2) | (g >> 4); rgb[i * 3 + 2] = (b << 3) | (b >> 2);
   }
-  const file = path.join(outDir, `stats_${name}.png`);
+  const file = path.join(outDir, `${name}.png`);
   fs.writeFileSync(file, png(rgb));
-  console.log(`${file} (${ms.toFixed(0)} ms inkl. 70 s Simulation)`);
+  console.log(`${file} (${ms.toFixed(0)} ms inkl. Simulation)`);
 });

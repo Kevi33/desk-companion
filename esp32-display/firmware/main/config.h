@@ -14,6 +14,12 @@ typedef struct {
     float speed;            // anim.speed 0.2..3
     char idle[12];          // anim.idle: matrix | kugel | formen | wechsel
     int morph_ms;           // anim.morph_ms: Übergang Stats <-> Leerlauf
+    int cols, rows;         // anim.cols/rows: Raster der Punktmatrix (quer)
+    float dot_size;         // anim.dot_size: Punktradius im Verhältnis zum Abstand
+    int cycle_min;          // anim.cycle_min: Minuten je Animation bei "wechsel"
+    bool diagonal;          // anim.diagonal: auch schräge Brücken
+    float density;          // anim.density: Anteil der Punkte mit Brücke
+    int fps;                // anim.fps
     char clock[4];          // display.clock: 24h | 12h | off
     bool pace;              // display.pace_marker
     bool m_cpu, m_gpu, m_ram, m_net, m_tasks, m_claude;   // metrics.*: Kacheln an/aus

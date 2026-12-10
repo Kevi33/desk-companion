@@ -19,3 +19,8 @@ void active_on_frame(const dc_frame_t *f);
 void active_step(float dt, int64_t now_ms);
 /** Zeichnet die Ansicht. alpha < 1 dunkelt alles ab (Überblendung in den Leerlauf). */
 void active_draw(gfx_buf_t *b, float alpha);
+/**
+ * Morph-Anker: Punkte der Ringe, Limit-Balken und Netz-Kachel, nach x sortiert auf die n Punkte der
+ * Leerlauf-Figur verteilt (order = deren Indizes nach x).
+ */
+void active_anchors(float *ax, float *ay, float *ar, uint32_t *acol, const int *order, int n);

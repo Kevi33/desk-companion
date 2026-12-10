@@ -6,6 +6,8 @@
 #include "frame.h"
 #include "gfx.h"
 #include "scene_active.h"
+#include "scene_matrix.h"
+#include "scene_show.h"
 
 #define W 800
 #define H 480
@@ -111,6 +113,38 @@ EXPORT("render") uint16_t *render(int k)
     }
     gfx_buf_t b = {fb, W, H};
     memset(fb, 0, sizeof(fb));
-    active_draw(&b, 1.f);
+    if (k < 3) {
+        active_draw(&b, 1.f);
+        return fb;
+    }
+    // Leerlauf: Matrix bzw. Kugel 20 s laufen lassen; Morph-Bilder bei 55 % des Wegs aus den Stats
+    static float ax[400], ay[400], ar[400];
+    static uint32_t acol[400];
+    matrix_init(W, H);
+    matrix_configure(c.cols, c.rows, c.dot_size, c.speed, c.density, c.diagonal, c.dots, c.weights, c.ndots);
+    show_init(W, H);
+    show_configure(c.dots, c.weights, c.ndots, c.speed);
+    show_set_mode(SHOW_KUGEL);
+    show_snap();
+    for (int i = 0; i < 1250; i++) {
+        matrix_step(0.016f, true);
+        show_step(0.016f);
+    }
+    gfx_box_t dirty;
+    gfx_box_clear(&dirty);
+    if (k == 3) {
+        matrix_draw(&b, 1.f, &dirty);
+    } else if (k == 4) {
+        active_anchors(ax, ay, ar, acol, matrix_order(), matrix_count());
+        active_draw(&b, 1.f - 0.55f);
+        matrix_draw_morph(&b, 0.55f, ax, ay, ar, acol);
+    } else if (k == 5) {
+        show_sort_by_x();
+        active_anchors(ax, ay, ar, acol, show_x_order(), show_count());
+        active_draw(&b, 1.f - 0.55f);
+        show_draw_morph(&b, 0.55f, ax, ay, ar, acol);
+    } else {
+        show_draw(&b, 1.f, &dirty);
+    }
     return fb;
 }

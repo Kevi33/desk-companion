@@ -16,7 +16,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = os.path.normpath(os.path.join(HERE, "..", "..", "main"))
-SOURCES = ["gfx.c", "gfx_text.c", "font_data.c", "fmt.c", "scene_active.c", "config_defaults.c"]
+SOURCES = ["gfx.c", "gfx_text.c", "font_data.c", "fmt.c", "scene_active.c", "scene_matrix.c", "scene_show.c", "config_defaults.c"]
 
 
 def find_clang(given):

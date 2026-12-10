@@ -15,6 +15,13 @@ void config_defaults(dc_config_t *c)
     c->speed = 1.f;
     strcpy(c->idle, "matrix");
     c->morph_ms = 1000;
+    c->cols = 14;
+    c->rows = 8;
+    c->dot_size = 0.4f;
+    c->cycle_min = 5;
+    c->diagonal = true;
+    c->density = 0.45f;
+    c->fps = 60;
     strcpy(c->clock, "24h");
     c->pace = true;
     c->m_cpu = c->m_gpu = c->m_ram = c->m_net = c->m_tasks = c->m_claude = true;

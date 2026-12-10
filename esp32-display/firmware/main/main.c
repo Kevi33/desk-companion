@@ -13,6 +13,7 @@
 #include "gfx.h"
 #include "link.h"
 #include "scene_active.h"
+#include "scene_matrix.h"
 #include "scene_show.h"
 
 static const char *TAG = "main";
@@ -49,12 +50,6 @@ static void test_pattern(void)
     }
 }
 
-static int idle_mode(const char *idle)
-{
-    // Kugel und Formen gibt es schon; Matrix und Wechsel zeigen bis zur Portierung die Formen
-    return strcmp(idle, "kugel") == 0 ? SHOW_KUGEL : SHOW_FORMEN;
-}
-
 static float smoothstep(float e0, float e1, float x)
 {
     float t = (x - e0) / (e1 - e0);
@@ -73,7 +68,77 @@ static struct {
     int dismissed_seq, opened_seq;
     dc_frame_t frame;
     bool has_frame;
+    // Leerlauf-Animation, die gerade läuft: 0 = Matrix, sonst SHOW_KUGEL / SHOW_FORMEN
+    int idle_scene;
+    int cycle_idx;
+    float cycle_acc;
 } ui = {.target_idle = true, .morph = 1.f, .dismissed_seq = -1, .opened_seq = -1};
+
+// Morph-Anker: wo jeder Punkt der Leerlauf-Figur in der Stats-Ansicht sitzt
+#define ANCHORS (MATRIX_MAX > 360 ? MATRIX_MAX : 360)
+static float ax[ANCHORS], ay[ANCHORS], ar[ANCHORS];
+static uint32_t acol[ANCHORS];
+
+static int wanted_scene(const dc_config_t *c)
+{
+    if (strcmp(c->idle, "kugel") == 0) return SHOW_KUGEL;
+    if (strcmp(c->idle, "formen") == 0) return SHOW_FORMEN;
+    if (strcmp(c->idle, "wechsel") == 0) return ui.cycle_idx;
+    return 0;
+}
+
+/** Ohne Übergang (unsichtbar, z. B. während die Stats zu sehen sind). */
+static void set_scene(int s)
+{
+    ui.idle_scene = s;
+    if (s) {
+        show_set_mode(s);
+        show_snap();
+    }
+}
+
+static void compute_anchors(void)
+{
+    if (ui.idle_scene == 0) {
+        active_anchors(ax, ay, ar, acol, matrix_order(), matrix_count());
+    } else {
+        show_step(0.f);
+        show_sort_by_x();
+        active_anchors(ax, ay, ar, acol, show_x_order(), show_count());
+    }
+}
+
+/** "wechsel" weiterschalten und Wechsel sichtbar machen: die Punkte fliegen um (wie DisplayView). */
+static void update_idle_scene(const dc_config_t *c, float dt, bool idle_settled, bool active_settled)
+{
+    if (show_leave_done()) {
+        show_cancel_leave();
+        ui.idle_scene = 0;
+    }
+    if (strcmp(c->idle, "wechsel") == 0 && idle_settled && !show_leaving()) {
+        ui.cycle_acc += dt;
+        if (ui.cycle_acc >= c->cycle_min * 60.f) {
+            ui.cycle_acc = 0.f;
+            ui.cycle_idx = (ui.cycle_idx + 1) % 3;
+        }
+    }
+    int want = wanted_scene(c);
+    if (want == ui.idle_scene || show_leaving()) return;
+    if (active_settled) {
+        set_scene(want);
+    } else if (idle_settled) {
+        if (ui.idle_scene == 0) {
+            show_set_mode(want);
+            show_enter_from(matrix_x(), matrix_y(), matrix_radius(), matrix_scales(), matrix_colors(), matrix_count());
+            ui.idle_scene = want;
+        } else if (want == 0) {
+            show_leave_to(matrix_x(), matrix_y(), matrix_radius(), matrix_scales(), matrix_colors(), matrix_count());
+        } else {
+            show_switch_to(want);
+            ui.idle_scene = want;
+        }
+    }
+}
 
 static bool effective_idle(bool linked, int64_t now_ms)
 {
@@ -83,9 +148,16 @@ static bool effective_idle(bool linked, int64_t now_ms)
     return ui.frame.idle;
 }
 
-static void start_morph(bool to_idle, int morph_ms)
+static void start_morph(bool to_idle, const dc_config_t *c)
 {
+    int morph_ms = c->morph_ms;
     ui.target_idle = to_idle;
+    if (show_leaving()) {
+        show_cancel_leave();
+        ui.idle_scene = 0;
+    }
+    if (to_idle && ui.morph <= 0.001f) set_scene(wanted_scene(c));
+    compute_anchors();
     ui.morph_from = ui.morph;
     float to = to_idle ? 1.f : 0.f;
     ui.morph_dur = fmaxf(0.12f, morph_ms / 1000.f * fabsf(to - ui.morph_from));
@@ -146,6 +218,7 @@ static void on_long_press(void)
 static void render_task(void *arg)
 {
     show_init(BOARD_W, BOARD_H);
+    matrix_init(BOARD_W, BOARD_H);
     active_init(BOARD_W, BOARD_H);
     if (BOOT_TEST_PATTERN) test_pattern();
 
@@ -174,8 +247,7 @@ static void render_task(void *arg)
         if (config_version() != cfg_seen) {
             cfg_seen = config_version();
             show_configure(c.dots, c.weights, c.ndots, c.speed);
-            int m = idle_mode(c.idle);
-            if (m != show_mode()) show_set_mode(m);
+            matrix_configure(c.cols, c.rows, c.dot_size, c.speed, c.density, c.diagonal, c.dots, c.weights, c.ndots);
             active_set_config(&c);
         }
         int bright = (int)lroundf((live.night ? c.night_brightness : c.brightness) * 100.f);
@@ -203,7 +275,7 @@ static void render_task(void *arg)
 
         // Touch: Wischen dreht die Figur, Tippen öffnet den Alert bzw. zeigt kurz die andere Ansicht,
         // langes Drücken verwirft den Alert
-        bool idle_shown = ui.morph > 0.5f;
+        bool can_rotate = ui.idle_scene != 0 && !ui.morphing && ui.morph >= 0.999f && !show_leaving();
         int tx, ty;
         bool touching = board_touch(&tx, &ty);
         if (touching && !touch.down) {
@@ -214,7 +286,7 @@ static void render_task(void *arg)
             touch.t0 = now_ms;
         } else if (touching) {
             if (!touch.moved && (abs(tx - touch.x0) > TAP_SLOP || abs(ty - touch.y0) > TAP_SLOP)) touch.moved = true;
-            if (touch.moved && idle_shown) show_drag((float)(tx - touch.lx), (float)(ty - touch.ly), now_ms);
+            if (touch.moved && can_rotate) show_drag((float)(tx - touch.lx), (float)(ty - touch.ly), now_ms);
             if (!touch.moved && !touch.long_fired && now_ms - touch.t0 >= LONG_PRESS_MS) {
                 touch.long_fired = true;
                 on_long_press();
@@ -224,41 +296,45 @@ static void render_task(void *arg)
         } else if (touch.down) {
             touch.down = false;
             if (touch.moved) {
-                if (idle_shown) show_release();
+                show_release();
             } else if (!touch.long_fired) {
                 on_tap(now_ms);
             }
         }
 
         bool want_idle = effective_idle(live.linked, now_ms);
-        if (want_idle != ui.target_idle) start_morph(want_idle, c.morph_ms);
+        if (want_idle != ui.target_idle) start_morph(want_idle, &c);
         step_morph(dt);
         link_set_mode_idle(ui.morph > 0.5f);
-        show_step(dt);
+        float m = ui.morph;
+        bool idle_settled = !ui.morphing && m >= 0.999f, active_settled = !ui.morphing && m <= 0.001f;
+        update_idle_scene(&c, dt, idle_settled, active_settled);
+        bool matrix_shown = ui.idle_scene == 0 || show_leaving();
+        if (matrix_shown || !active_settled) matrix_step(dt, idle_settled && ui.idle_scene == 0);
+        if (ui.idle_scene != 0) show_step(dt);
         active_step(dt, now_ms);
 
         uint16_t *fb = board_back_buffer();
         int idx = fb == bufs[0] ? 0 : (fb == bufs[1] ? 1 : (bufs[0] ? 1 : 0));
         bufs[idx] = fb;
         gfx_buf_t b = {fb, BOARD_W, BOARD_H};
-        float m = ui.morph;
-        if (!ui.morphing && m >= 0.999f) {
+        if (idle_settled) {
             // Leerlauf: nur löschen, was dieser Puffer zuletzt gezeigt hat
             gfx_fill(&b, &dirty[idx], 0);
             gfx_box_clear(&dirty[idx]);
-            show_draw(&b, dim, &dirty[idx]);
+            if (matrix_shown && !show_leaving()) matrix_draw(&b, dim, &dirty[idx]);
+            else show_draw(&b, dim, &dirty[idx]);
         } else {
-            // Stats (und Überblendung): ganzes Bild neu
+            // Stats und Morph: ganzes Bild neu; die Punkte fliegen aus Ringen und Balken in die Figur
             gfx_fill(&b, &all, 0);
             dirty[idx] = all;
-            // TODO: Punkte aus den Ringen in die Figur fliegen lassen (Morph-Anker wie ActiveScene.anchors)
-            float aa = ui.target_idle ? 1.f - smoothstep(0.f, 0.45f, m) : smoothstep(0.55f, 1.f, 1.f - m);
-            if (aa > 0.01f) active_draw(&b, aa);
-            float idle_dim = dim * smoothstep(0.3f, 1.f, m);
-            if (idle_dim > 0.01f) {   // sonst lägen fast schwarze Punkte auf den Karten
-                gfx_box_t scratch;
-                gfx_box_clear(&scratch);
-                show_draw(&b, idle_dim, &scratch);
+            if (active_settled) {
+                active_draw(&b, 1.f);
+            } else {
+                float aa = ui.target_idle ? 1.f - smoothstep(0.f, 0.45f, m) : smoothstep(0.55f, 1.f, 1.f - m);
+                if (aa > 0.01f) active_draw(&b, aa);
+                if (ui.idle_scene == 0) matrix_draw_morph(&b, m, ax, ay, ar, acol);
+                else show_draw_morph(&b, m, ax, ay, ar, acol);
             }
         }
         board_present(fb);

@@ -63,6 +63,13 @@ void config_parse(dc_config_t *c, const cJSON *o)
             c->idle[sizeof(c->idle) - 1] = 0;
         }
         c->morph_ms = (int)clampf(num(a, "morph_ms", 1000), 300, 3000);
+        c->cols = (int)clampf(num(a, "cols", 14), 4, 20);
+        c->rows = (int)clampf(num(a, "rows", 8), 3, 14);
+        c->dot_size = clampf(num(a, "dot_size", 0.4), 0.25, 0.48);
+        c->cycle_min = (int)clampf(num(a, "cycle_min", 5), 1, 60);
+        c->diagonal = flag(a, "diagonal", true);
+        c->density = clampf(num(a, "density", 0.45), 0, 1);
+        c->fps = (int)clampf(num(a, "fps", 60), 15, 60);
     }
     const cJSON *n = cJSON_GetObjectItemCaseSensitive(o, "night");
     if (cJSON_IsObject(n)) {

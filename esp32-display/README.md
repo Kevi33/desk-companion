@@ -54,10 +54,10 @@ am Gerät getestet.
 - [x] Firmware-Grundgerüst: Display mit zwei Bildpuffern, Touch, USB-Verbindung, Töne (baut, ungetestet)
 - [ ] Szenen portieren:
   - [x] 3D-Punktfiguren (Kugel und Formen, mit Finger drehbar)
-  - [ ] Punktmatrix (bis dahin zeigen „Matrix“ und „Wechsel“ die Formen)
+  - [x] Punktmatrix mit Slime-Brücken, „Wechsel“ zwischen Matrix, Kugel und Formen (Punkte fliegen um)
   - [x] Stats (Ringe, Netz, Claude-Limits, Task/Alert, große Uhr; Tippen öffnet den Alert bzw. zeigt 20 s die
-        andere Ansicht, langes Drücken verwirft ihn). Fehlt noch: kleines Wetter in der Kopfzeile und die fliegenden
-        Punkte beim Übergang (bis dahin Überblendung)
+        andere Ansicht, langes Drücken verwirft ihn). Beim Wechsel in den Leerlauf fliegen die Punkte aus
+        Ringen und Balken in die Figur. Fehlt noch: kleines Wetter in der Kopfzeile
   - [ ] Wetter
   - [ ] Handy-Seite
   - [ ] Einstellungen
@@ -97,7 +97,8 @@ idf.py -p COM7 flash                        # Port des USB-UART
 - `gfx_text.c`, `font_data.c`: Text in Roboto (wie die App). `font_data.c` erzeugt `tools/make_fonts.py` aus der
   Roboto-Schrift (Windows: `C:\Windows\Fonts\Roboto-Regular.ttf`); Fett ist mangels Roboto-Bold verdickt, mit
   `--bold Roboto-Bold.ttf` lässt sich die echte einsetzen. Zwischengrößen werden aus dem nächstgrößeren Satz skaliert.
-- `scene_show.c`: 3D-Punktfiguren, gleiche Formeln wie `ShowScene.java`.
+- `scene_show.c`: 3D-Punktfiguren, gleiche Formeln wie `ShowScene.java`, mit Übergängen aus der und in die Matrix.
+- `scene_matrix.c`: Punktmatrix mit Slime-Hälsen wie `MatrixScene.java` und `NeckPaths.java`.
 - `scene_active.c`: Stats-Ansicht, portiert aus `ActiveScene.java` (Werte gleiten wie dort). `frame.c` liest die
   Frame-Felder dafür, `fmt.c` formatiert Zahlen und Zeiten wie `Fmt.java`.
 - `main.c`: Zeichenschleife, Wechsel Stats ↔ Leerlauf wie `DisplayView` (Alert holt die Stats nach vorn, `idle`

@@ -821,3 +821,71 @@ void active_draw(gfx_buf_t *b, float alpha)
     claude_column(b);
     if (bv > 0.02f) draw_bottom(b, M, S.H - M - BOTTOM_H * bv, S.W - 2 * M, BOTTOM_H, bv);
 }
+
+// ------------------------------------------------------------ Morph-Anker (wie ActiveScene.anchors)
+void active_anchors(float *ax, float *ay, float *ar, uint32_t *acol, const int *order, int n)
+{
+    enum { CAP = RING_DOTS * 3 + 24 + 24 + 12 };
+    static float px[CAP], py[CAP], pr[CAP];
+    static uint32_t pc[CAP];
+    static int ord[CAP];
+    layout(S.bottom.valid ? S.bottom.value : 0.f);
+    int k = 0;
+    const smooth_t *vals[3] = {&S.cpu, &S.gpu, &S.ram};
+    for (int r = 0; r < 3; r++) {
+        float cx = S.box_x[r] + S.box_w[r] / 2.f, cy = S.box_y[r] + 18.f + (S.box_h[r] - 18.f) / 2.f;
+        float rr = fmaxf(20.f, fminf(S.box_w[r], S.box_h[r] - 40.f) / 2.f - 6.f);
+        float v = vals[r]->valid ? vals[r]->value : 0.f;
+        int lit = (int)(v / 100.f * RING_DOTS);
+        for (int i = 0; i < RING_DOTS; i++, k++) {
+            px[k] = cx + S.ring_cos[i] * rr;
+            py[k] = cy + S.ring_sin[i] * rr;
+            pr[k] = fmaxf(2.f, rr * 0.075f);
+            pc[k] = i < lit ? color(r) : C_TRACK;
+        }
+    }
+    float xc = S.box_x[4], wc = S.box_w[4], half = (S.box_h[4] - GAP) / 2.f;
+    float bar_y[2] = {S.box_y[4] + half - 44.f, S.box_y[4] + half + GAP + half - 44.f};
+    const smooth_t *bars[2] = {&S.s_pct, &S.w_pct};
+    for (int bi = 0; bi < 2; bi++) {
+        float v = bars[bi]->valid ? bars[bi]->value : 0.f;
+        for (int i = 0; i < 12; i++, k++) {
+            float fx = (i + 0.5f) / 12.f;
+            px[k] = xc + 18.f + (wc - 36.f) * fx;
+            py[k] = bar_y[bi];
+            pr[k] = 6.f;
+            pc[k] = fx * 100.f <= v ? bar_color(v, NAN) : C_TRACK;
+        }
+    }
+    float nx = S.box_x[3], ny = S.box_y[3], nw = S.box_w[3], nh = S.box_h[3];
+    for (int i = 0; i < 24; i++, k++) {
+        px[k] = nx + 14.f + (nw - 28.f) * (i + 0.5f) / 24.f;
+        py[k] = ny + nh - 20.f;
+        pr[k] = 2.5f;
+        pc[k] = color(2);
+    }
+    for (int i = 0; i < 12; i++, k++) {
+        px[k] = nx + 34.f + i * 9.f;
+        py[k] = ny + 58.f;
+        pr[k] = 3.f;
+        pc[k] = C_TEXT;
+    }
+    for (int i = 0; i < k; i++) ord[i] = i;   // nach x sortiert (einmal je Morph)
+    for (int i = 1; i < k; i++) {
+        int v = ord[i], j = i - 1;
+        while (j >= 0 && px[ord[j]] > px[v]) {
+            ord[j + 1] = ord[j];
+            j--;
+        }
+        ord[j + 1] = v;
+    }
+    for (int r = 0; r < n; r++) {   // r-ter Figurpunkt (nach x) bekommt den r-ten Anker (nach x)
+        int dst = order[r];
+        int ki = (int)((float)r / n * k);
+        int src = ord[ki < k - 1 ? ki : k - 1];
+        ax[dst] = px[src];
+        ay[dst] = py[src];
+        ar[dst] = pr[src];
+        acol[dst] = pc[src];
+    }
+}
