@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=6.1"
+  espressif/cjson: "^1.7"
+  espressif/esp_lcd_touch_gt911: "^1"

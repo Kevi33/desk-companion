@@ -1,0 +1,40 @@
+// Gerätekonfiguration aus dem Frame-Feld "cfg" (gleiche Schlüssel wie Config.java).
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define CFG_MAXPAL 8
+
+typedef struct {
+    int rev;
+    uint32_t dots[CFG_MAXPAL];
+    int weights[CFG_MAXPAL];
+    int ndots;
+    float speed;            // anim.speed 0.2..3
+    char idle[12];          // anim.idle: matrix | kugel | formen | wechsel
+    float brightness;       // display.brightness 0.05..1
+    float night_brightness; // night.display_brightness
+    bool night_mute;        // night.mute
+    bool sound_alert, sound_reset;
+    int volume;             // sound.volume 0..100
+} dc_config_t;
+
+/** Zustand aus dem laufenden Frame (nicht Teil von cfg). */
+typedef struct {
+    bool night;
+    bool idle;
+    bool linked;            // Bridge spricht mit uns
+} dc_live_t;
+
+void config_init(void);
+void config_defaults(dc_config_t *c);
+struct cJSON;
+/** Überträgt die bekannten Felder aus cfg; unbekannte bleiben, wie sie sind. */
+void config_parse(dc_config_t *c, const struct cJSON *cfg);
+
+/** Threadsicherer Zugriff: Link schreibt, Zeichen-Task liest eine Kopie. */
+void config_get(dc_config_t *out, dc_live_t *live);
+void config_set(const dc_config_t *c);
+void config_set_live(const dc_live_t *live);
+/** Zählt bei jeder Änderung von cfg hoch. */
+uint32_t config_version(void);

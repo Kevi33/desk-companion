@@ -1,0 +1,2 @@
+# ESP32-P4 ab Revision 3.0 (Elecrow-Boards ab V2.0)
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_400=y

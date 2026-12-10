@@ -14,41 +14,73 @@ nur am USB-Kabel des PCs und startet in 1–2 s.
 **Elecrow CrowPanel Advance 5" ESP32-P4 HMI AI Display**
 - Modell DHE04005D, ohne Kamera.
 - Chip ESP32-P4NRW32, Funkmodul ESP32-C6-MINI-1.
-- Display: 5" IPS, 800×480 im Querformat, RGB-Schnittstelle, 16,7 Mio. Farben. Gleiche Pixelzahl wie das
-  4,3"-Waveshare, laut Espressif sind mit dem P4 über RGB bei 800×480 etwa 60 fps möglich.
+- Display: 5" IPS, 800×480 im Querformat, RGB-Schnittstelle mit 16 Datenleitungen (RGB565), 16,7 Mio. Farben.
+  Das Herstellerbeispiel taktet mit 18 MHz (etwa 42 Bilder/s). Die Firmware nimmt 26 MHz für etwa 61 Bilder/s;
+  ob das Panel das mitmacht, zeigt erst das echte Board.
 - Touch: GT911 (I2C 0x5D/0x14), bis zu 5 Finger.
+- Koprozessor STC8H1K (I2C 0x2F): Hintergrundlicht (PWM 0–100), Freigabe des Verstärkers, Touch-Reset.
 - Ton: Verstärker NS4168 (I2S) mit Lautsprecheranschluss „SPK“ (PH2.0, 2-polig). Ein Lautsprecher liegt nicht
-  bei, gedacht ist ein 4 Ω / 3 W Gehäuselautsprecher. Damit laufen die Hinweistöne wie beim Handy (`Chime.java`:
-  Glaston bei Alert, hellerer Ton bei Limit-Reset bzw. Build fertig).
-- Zwei USB-C-Buchsen: UART-Adapter (Flashen und Verbindung zur Bridge) und USB 2.0 Device.
+  bei. Bestellt ist der AZDelivery-Minilautsprecher 3 W / 8 Ω mit JST-PH2.0-Stecker. Damit laufen die
+  Hinweistöne wie beim Handy (`Chime.java`: Glaston bei Alert, hellerer Ton bei Limit-Reset bzw. Build fertig).
+- Zwei USB-C-Buchsen: UART-Adapter (Flashen und Verbindung zur Bridge) und USB 2.0 Device (Logs der Firmware).
 - Strom: 5 V / 2 A laut Hersteller. Ein normaler USB-A-Port am PC liefert oft nur 0,5–0,9 A. Besser ist ein
   USB-C-Port am PC oder ein Hub mit eigenem Netzteil.
 - Maße 131 × 80 × 15 mm, aktive Fläche 108 × 65 mm, M3-Befestigungslöcher ringsum.
+- Je nach Board-Version steckt ein ESP32-P4 in Revision 1.x (V1.0) oder 3.x (V2.0). Die beiden brauchen
+  getrennte Builds (siehe unten).
 - Beispiele des Herstellers:
   https://github.com/Elecrow-RD/-CrowPanel-Advanced-5inch-ESP32-P4-HMI-AI-Display-800x480-IPS-Touch-Screen
+
+Das Board kommt zu Weihnachten 2026, der Lautsprecher ist bestellt. Bis dahin ist die Firmware nur gebaut, nicht
+am Gerät getestet.
 
 ## Stand
 
 - [x] Protokoll festgelegt ([PROTOKOLL.md](PROTOKOLL.md))
 - [x] Bridge: USB-Seriell-Verbindung (`bridge/companion/serial_link.py`, Einstellungen `esp32.*`), mit Tests
 - [x] Board festgelegt (Elecrow 5")
-- [ ] ESP-IDF einrichten
-- [ ] Firmware-Grundgerüst: Display, Touch, Doppelpuffer mit 60 fps, USB-Verbindung
+- [x] ESP-IDF 6.1.1 eingerichtet (`C:\Espressif`)
+- [x] Firmware-Grundgerüst: Display mit zwei Bildpuffern, Touch, USB-Verbindung, Töne (baut, ungetestet)
 - [ ] Szenen portieren:
-  - [ ] 3D-Punktfiguren
-  - [ ] Punktmatrix
+  - [x] 3D-Punktfiguren (Kugel und Formen, mit Finger drehbar)
+  - [ ] Punktmatrix (bis dahin zeigen „Matrix“ und „Wechsel“ die Formen)
   - [ ] Stats
   - [ ] Wetter
   - [ ] Handy-Seite
   - [ ] Einstellungen
   - [ ] Clip-Editor
   - [ ] Auswahl
+- [ ] Gehäuse fürs 5"-Board
 
-## Geplanter Aufbau der Firmware (ESP-IDF, C)
+## Am echten Board prüfen
 
-- `board_*.c`: Display (MIPI-DSI, zwei Bildpuffer im PSRAM, Umschalten im V-Sync) und Touch (GT911). Je Board
-  eine Datei, der Rest ist gleich.
-- `gfx.c`: Zeichnen in den Bildpuffer (RGB565), mit Kantenglättung. Punkte kommen aus vorberechneten Sprites,
-  Flächen und Kopien laufen über den 2D-Beschleuniger (PPA/DMA2D) des P4.
-- `link.c`: JSON-Zeilen über USB, `hello`, `status`, Frames mit cJSON auswerten.
-- Je Szene eine Datei, portiert aus `android-app/…/de/deskcompanion/*Scene.java`.
+1. Chip-Revision: `esptool.py chip_id` zeigt sie. Revision 1.x mit `build-rev1` flashen, sonst mit `build`.
+2. Beim Start erscheinen 1,5 s lang Farbbalken Rot, Grün, Blau, Weiß. Sind die Farben vertauscht oder flackert
+   das Bild, stimmen Farbreihenfolge oder Pixeltakt nicht (`LCD_PCLK_HZ` in `board_elecrow_p4_50.c`).
+3. Touch: Die Kugel muss sich mit dem Finger drehen lassen. Sonst Adresse und Reset prüfen (GPIO 36 bzw. STC8).
+4. Ton: Pegel der Verstärker-Freigabe (`STC8_OUT_AUDIO_SD`) ist geraten. Bleibt es still, umdrehen.
+5. Bilder pro Sekunde: Die Firmware meldet sie im `status` an die Bridge.
+
+## Firmware (`firmware/`, ESP-IDF, C)
+
+Bauen in einer PowerShell mit ESP-IDF-Umgebung:
+
+```powershell
+. C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1
+cd esp32-display\firmware
+idf.py build                                # ESP32-P4 ab Revision 3.0
+idf.py -B build-rev1 -DP4_REV=1 build       # ESP32-P4 Revision 1.x
+idf.py -p COM7 flash                        # Port des USB-UART
+```
+
+- `board.h`, `board_elecrow_p4_50.c`: Display (RGB, zwei Bildpuffer im PSRAM, Wechsel im V-Sync, kein Kopieren),
+  Hintergrundlicht, Touch (GT911) und Ton (I2S). Je Board eine Datei, der Rest ist gleich.
+- `gfx.c`: Zeichnen in den Bildpuffer (RGB565) mit Kantenglättung. Gelöscht wird nur der Bereich, den der Puffer
+  im vorletzten Bild bemalt hat.
+- `scene_show.c`: 3D-Punktfiguren, gleiche Formeln wie `ShowScene.java`.
+- `chime.c`: Hinweistöne, synthetisiert wie `Chime.java`.
+- `config.c`: Konfiguration aus `cfg` (Palette, Tempo, Helligkeit, Nacht, Töne).
+- `link.c`: JSON-Zeilen über den USB-UART mit 2 MBaud: `hello`, `status`, Frames mit cJSON auswerten, bei
+  fehlender Konfiguration `resync`. Die Logs der Firmware gehen über die zweite USB-C-Buchse, damit sie die
+  Verbindung nicht stören.
+- Später je Szene eine Datei, portiert aus `android-app/…/de/deskcompanion/*Scene.java`.
