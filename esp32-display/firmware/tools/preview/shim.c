@@ -79,6 +79,9 @@ float fmaxf(float a, float b) { return a != a ? b : (b != b ? a : (a > b ? a : b
 double fmin(double a, double b) { return a != a ? b : (b != b ? a : (a < b ? a : b)); }
 double fmax(double a, double b) { return a != a ? b : (b != b ? a : (a > b ? a : b)); }
 long lroundf(float x) { return (long)(x < 0 ? __builtin_ceilf(x - 0.5f) : __builtin_floorf(x + 0.5f)); }
+double round(double x) { return x < 0 ? __builtin_ceil(x - 0.5) : __builtin_floor(x + 0.5); }
+long lround(double x) { return (long)round(x); }
+long long llround(double x) { return (long long)round(x); }
 
 // Speicher: einfacher Stapel-Allokator ab __heap_base (die Vorschau gibt nie etwas frei)
 extern unsigned char __heap_base;

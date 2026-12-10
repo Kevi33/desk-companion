@@ -26,7 +26,7 @@ OUT = os.path.join(HERE, "..", "main", "font_data.c")
 
 # Zeichensätze: ASCII, Latin-1 (Umlaute, °, ·, ×) und die typografischen Zeichen, die Bridge und App nutzen
 FULL = ([chr(c) for c in range(0x20, 0x7F)] + [chr(c) for c in range(0xA0, 0x100)]
-        + list("–—‘’‚“”„•…€−→←↑↓"))
+        + list("–—‘’‚“”„•…€−→←↑↓↔⇄"))
 DIGITS = list(" 0123456789:.,%+-–−°/AMP")
 
 # (fett, Pixel, Zeichensatz) – Größen aus ActiveScene.java (Design-Pixel = Display-Pixel)
@@ -42,6 +42,8 @@ BOLD_EM = 0.021
 
 REGULAR_CANDIDATES = ["C:/Windows/Fonts/Roboto-Regular.ttf", "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Regular.ttf",
                       "/usr/share/fonts/truetype/roboto/Roboto-Regular.ttf"]
+# Pfeile u. Ä. fehlen in Roboto: von hier nehmen (nur, wenn vorhanden)
+SYMBOL_CANDIDATES = ["C:/Windows/Fonts/seguisym.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
 BOLD_CANDIDATES = [os.path.join(HERE, "Roboto-Bold.ttf"), "C:/Windows/Fonts/Roboto-Bold.ttf",
                    "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf"]
 
@@ -106,7 +108,7 @@ def main():
 
     out = []
     out.append("// Erzeugt von tools/make_fonts.py – nicht von Hand ändern.")
-    out.append(f"// Schrift: Roboto (Apache-Lizenz 2.0). Fett: {'Roboto-Bold' if args.bold else 'Roboto Regular, verdickt'}.")
+    out.append(f"// Schrift: Roboto (Apache-Lizenz 2.0), fehlende Pfeile aus einer Symbolschrift. Fett: {'Roboto-Bold' if args.bold else 'Roboto Regular, verdickt'}.")
     out.append('#include "gfx_text.h"')
     out.append("")
     names = []
@@ -117,13 +119,19 @@ def main():
         stroke = size * BOLD_EM if (bold and not args.bold) else 0
         font = ImageFont.truetype(path, size)
         notdef = signature(font, "\uffff")
+        sym_path = first(SYMBOL_CANDIDATES)
+        sym = ImageFont.truetype(sym_path, size) if sym_path else None
+        sym_notdef = signature(sym, "\uffff") if sym else None
         ascent, descent = font.getmetrics()
         name = f"{'b' if bold else 'r'}{size}"
         glyphs, bits = [], bytearray()
         for ch in sorted(set(chars), key=ord):
+            src = font
             if not has_glyph(font, ch, notdef):
-                continue
-            x, y, w, h, adv, rows = render(font, ch, stroke)
+                if not (sym and ord(ch) > 0xFF and has_glyph(sym, ch, sym_notdef)):
+                    continue
+                src = sym
+            x, y, w, h, adv, rows = render(src, ch, stroke)
             off = len(bits)
             for r in rows:
                 for i in range(0, w, 2):

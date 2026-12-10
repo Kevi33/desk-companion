@@ -18,6 +18,7 @@
 #include "fmt.h"
 #include "scene_active.h"
 #include "scene_device.h"
+#include "scene_settings.h"
 #include "scene_matrix.h"
 #include "scene_show.h"
 #include "scene_weather.h"
@@ -82,14 +83,14 @@ static struct {
 } ui = {.target_idle = true, .morph = 1.f, .dismissed_seq = -1, .opened_seq = -1};
 
 // ------------------------------------------------------------ Wisch-Seiten (wie DisplayView)
-enum { P_MAIN, P_WEATHER, P_DEVICE };
+enum { P_MAIN, P_WEATHER, P_DEVICE, P_SETTINGS };
 static struct {
     int ids[4], n, cur;
     float slide, target;   // Versatz der aktuellen Seite in Pixeln
     bool paging, auto_return;
     int64_t touched_at;
     int last_alert_seq;
-} pg = {.ids = {P_MAIN, P_DEVICE}, .n = 2, .last_alert_seq = -1};
+} pg = {.ids = {P_MAIN, P_DEVICE, P_SETTINGS}, .n = 3, .last_alert_seq = -1};
 
 static void pages_configure(const dc_config_t *c)
 {
@@ -97,6 +98,7 @@ static void pages_configure(const dc_config_t *c)
     want[n++] = P_MAIN;
     if (c->weather_on) want[n++] = P_WEATHER;
     want[n++] = P_DEVICE;
+    want[n++] = P_SETTINGS;
     if (n == pg.n) return;
     int cur = pg.ids[pg.cur];
     memcpy(pg.ids, want, sizeof(want));
@@ -420,6 +422,9 @@ static void draw_page(gfx_buf_t *b, int id, float dt, bool linked, int64_t now_m
         draw_main(b, &d, false);
     } else if (id == P_WEATHER) {
         weather_draw(b, dt, linked, now_ms);   // malt den ganzen Himmel, kein Löschen nötig
+    } else if (id == P_SETTINGS) {
+        gfx_fill(b, &all, 0);
+        settings_draw(b, dt, linked, now_ms);
     } else {
         gfx_fill(b, &all, 0);
         device_draw(b, dt);
@@ -451,6 +456,7 @@ static void render_task(void *arg)
     active_init(BOARD_W, BOARD_H);
     weather_init(BOARD_W, BOARD_H);
     device_init(BOARD_W, BOARD_H);
+    settings_init(BOARD_W, BOARD_H, link_send_set);
     temperature_sensor_config_t tcfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
     if (temperature_sensor_install(&tcfg, &tsens) == ESP_OK) temperature_sensor_enable(tsens);
     else tsens = NULL;
@@ -463,11 +469,13 @@ static void render_task(void *arg)
     gfx_box_clear(&dirty[1]);
 
     static dc_weather_t wx;
-    uint32_t cfg_seen = 0, frame_seen = 0, wx_seen = 0;
+    static sm_model_t sm;
+    uint32_t cfg_seen = 0, frame_seen = 0, wx_seen = 0, sm_seen = 0;
+    int prev_page = P_MAIN;
     int bright_set = -1;
     bool ever_linked = false, was_linked = false;
     struct {
-        bool down, moved, long_fired, rotating;
+        bool down, moved, long_fired, rotating, settings;
         int x0, y0, lx, ly;
         int64_t t0;
     } touch = {0};
@@ -487,6 +495,7 @@ static void render_task(void *arg)
             active_set_config(&c);
             weather_set_config(&c);
             device_set_config(&c);
+            settings_set_config(&c);
             active_set_weather(c.weather_on ? &wx : NULL);
             pages_configure(&c);
         }
@@ -512,6 +521,7 @@ static void render_task(void *arg)
 
         dc_frame_t fr;
         if (frame_fetch(&fr, &frame_seen)) take_frame(&fr, now_ms);
+        if (settings_fetch(&sm, &sm_seen)) settings_set_model(&sm);
         if (weather_fetch(&wx, &wx_seen)) {
             weather_set(&wx);
             active_set_weather(c.weather_on ? &wx : NULL);
@@ -533,17 +543,27 @@ static void render_task(void *arg)
             if (pg.slide != 0.f) finish_slide();   // Einrasten läuft noch: sofort abschließen
             pg.auto_return = false;
             pg.touched_at = now_ms;
+            touch.settings = pg.ids[pg.cur] == P_SETTINGS;
+            if (touch.settings) settings_down((float)tx, (float)ty, now_ms);
         } else if (touching) {
             int dx = tx - touch.x0, dy = ty - touch.y0;
             if (!touch.moved && (abs(dx) > TAP_SLOP || abs(dy) > TAP_SLOP)) touch.moved = true;
-            if (!touch.rotating && !pg.paging && !can_rotate && abs(dx) > 22 && abs(dx) > abs(dy) * 1.4f) pg.paging = true;
-            if (pg.paging) {
+            // Einstellungen scrollen / Auswahlliste / −/+ halten: dann nicht blättern
+            bool used = touch.settings && !pg.paging && settings_move((float)tx, (float)ty, now_ms);
+            if (used) touch.long_fired = true;
+            if (!used && !touch.rotating && !pg.paging && !can_rotate && abs(dx) > 22 && abs(dx) > abs(dy) * 1.4f) {
+                pg.paging = true;   // waagerecht gewischt: Seite wechseln
+                if (touch.settings) settings_cancel();
+            }
+            if (used) {
+            } else if (pg.paging) {
                 pg.slide = pg.target = fmaxf(-BOARD_W, fminf(BOARD_W, (float)dx));
             } else {
                 if (!touch.rotating && can_rotate && hypotf((float)dx, (float)dy) > 14.f) touch.rotating = true;
                 if (touch.rotating) show_drag((float)(tx - touch.lx), (float)(ty - touch.ly), now_ms);
             }
-            if (!touch.moved && !touch.long_fired && now_ms - touch.t0 >= LONG_PRESS_MS) {
+            // langes Drücken: nicht auf der Einstellungsseite (dort halten −/+ gedrückt)
+            if (!touch.settings && !touch.moved && !touch.long_fired && now_ms - touch.t0 >= LONG_PRESS_MS) {
                 touch.long_fired = true;
                 on_long_press();
             }
@@ -560,11 +580,15 @@ static void render_task(void *arg)
                             : dx > BOARD_W * 0.2f || (fling && dx > 0) ? BOARD_W : 0.f;
             } else if (touch.rotating) {
                 show_release();
+            } else if (touch.settings) {
+                settings_up((float)touch.lx, (float)touch.ly, now_ms);
             } else if (!touch.moved && !touch.long_fired && pg.cur == 0 && pg.slide == 0.f) {
                 on_tap(now_ms);
             }
         }
         update_paging(dt, now_ms);
+        if (prev_page == P_SETTINGS && pg.ids[pg.cur] != P_SETTINGS) settings_reset();   // Offenes sofort senden
+        prev_page = pg.ids[pg.cur];
 
         int other = pg.slide < 0.f ? (pg.cur + 1) % pg.n : (pg.cur + pg.n - 1) % pg.n;
         bool main_vis = pg.cur == 0 || (pg.slide != 0.f && other == 0);

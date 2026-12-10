@@ -61,7 +61,7 @@ am Gerät getestet.
   - [x] Wisch-Seiten (Einrasten, Wischen mit Schwung, nach 60 s zurück, neuer Alert springt heim)
   - [x] Wetter (Himmel, Wolken, Regen, Schnee, Gewitter, Nebel, Sonne/Mond; Stunden, 7 Tage, Sonnenbogen)
   - [x] Seite „Dieses Display“ statt Handy-Seite (Renderlast, PSRAM, RAM, Helligkeit, Chiptemperatur, System)
-  - [ ] Einstellungen
+  - [x] Einstellungen (Kategorien, Schalter, −/+ mit Halten, Auswahlliste, Änderungen als `set` an die Bridge)
   - [ ] Clip-Editor
   - [ ] Auswahl
 - [ ] Gehäuse fürs 5"-Board: Platz für zwei Lautsprecher (je mit Schallöffnungen) und eine LED-Leiste mit
@@ -101,6 +101,8 @@ idf.py -p COM7 flash                        # Port des USB-UART
 - `scene_show.c`: 3D-Punktfiguren, gleiche Formeln wie `ShowScene.java`, mit Übergängen aus der und in die Matrix.
 - `scene_weather.c`, `weather_icons.c`: Wetter-Seite wie `WeatherScene.java`; Wolken und Nebel sind einmal weich
   gerechnete Graustufenbilder im PSRAM, Verläufe mit geordnetem Dithering gegen Stufen in RGB565.
+- `scene_settings.c`, `settings_parse.c`: Einstellungsseite wie `SettingsScene.java`; `cfg.ui` wird in feste Tabellen
+  übernommen (`settings_model.h`).
 - `scene_device.c`: Seite „Dieses Display“ (gemessen wird in `main.c`).
 - `scene_matrix.c`: Punktmatrix mit Slime-Hälsen wie `MatrixScene.java` und `NeckPaths.java`.
 - `scene_active.c`: Stats-Ansicht, portiert aus `ActiveScene.java` (Werte gleiten wie dort). `frame.c` liest die

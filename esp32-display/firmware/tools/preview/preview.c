@@ -10,6 +10,7 @@
 #include "scene_show.h"
 #include "scene_weather.h"
 #include "scene_device.h"
+#include "scene_settings.h"
 
 #define W 800
 #define H 480
@@ -139,6 +140,100 @@ static void make_weather(dc_weather_t *w, int k)
     }
 }
 
+static sm_row_t *row(sm_model_t *m, const char *path, const char *label, int kind)
+{
+    sm_row_t *r = &m->r[m->nr++];
+    m->g[m->ng - 1].n++;
+    set_str(r->path, sizeof(r->path), path);
+    set_str(r->label, sizeof(r->label), label);
+    r->kind = (uint8_t)kind;
+    r->opt0 = m->no;
+    r->min = 0;
+    r->max = 100;
+    r->step = 1;
+    return r;
+}
+
+static void group(sm_model_t *m, const char *name, const char *hint)
+{
+    sm_group_t *g = &m->g[m->ng++];
+    set_str(g->name, sizeof(g->name), name);
+    set_str(g->hint, sizeof(g->hint), hint);
+    g->first = m->nr;
+}
+
+static sm_opt_t *opt_s(sm_model_t *m, sm_row_t *r, const char *v, const char *name)
+{
+    sm_opt_t *o = &m->o[m->no++];
+    r->nopt++;
+    o->v.t = SV_STR;
+    set_str(o->v.s, sizeof(o->v.s), v);
+    set_str(o->name, sizeof(o->name), name);
+    return o;
+}
+
+/** Ausschnitt der echten Liste aus bridge/companion/device_settings.py. */
+static void make_settings(sm_model_t *m)
+{
+    memset(m, 0, sizeof(*m));
+    m->valid = true;
+    static const char *gn[12] = {"Anzeige", "Leerlauf", "Nachtmodus", "Kacheln", "Claude", "Alerts", "Töne",
+                                 "Wetter", "Musik", "Clips", "Vorschläge", "System"};
+    group(m, gn[0], "Farben, Helligkeit und Uhr");
+    sm_row_t *r = row(m, "palette", "Farbpalette", SK_PALETTE);
+    static const char *pn[6][2] = {{"glut", "Glut"}, {"ozean", "Ozean"}, {"wald", "Wald"}, {"neon", "Neon"},
+                                   {"pastell", "Pastell"}, {"mono", "Mono"}};
+    static const uint32_t pc[6][4] = {{0xE8743B, 0xF2C14E, 0xD4483B, 0x9775C7}, {0x2E86AB, 0x5FC9F3, 0x1B4965, 0xBEE9E8},
+                                      {0x2D6A4F, 0x74C69D, 0xB7E4C7, 0x95D5B2}, {0xFF2E88, 0x00F5D4, 0xFEE440, 0x9B5DE5},
+                                      {0xFFADAD, 0xFFD6A5, 0xCAFFBF, 0x9BF6FF}, {0xF4F2EC, 0x9B9890, 0x5F5D58, 0x2A2A2A}};
+    for (int i = 0; i < 6; i++) {
+        sm_opt_t *o = opt_s(m, r, pn[i][0], pn[i][1]);
+        o->ncols = 4;
+        for (int q = 0; q < 4; q++) o->cols[q] = pc[i][q];
+    }
+    r->val.t = SV_STR;
+    set_str(r->val.s, sizeof(r->val.s), "glut");
+    r = row(m, "display.brightness", "Helligkeit", SK_NUM);
+    r->min = 0.05;
+    r->max = 1;
+    r->step = 0.05;
+    set_str(r->fmt, sizeof(r->fmt), "pct");
+    r->val.t = SV_NUM;
+    r->val.n = 0.8;
+    r = row(m, "display.clock", "Uhr", SK_ENUM);
+    opt_s(m, r, "24h", "24 h");
+    opt_s(m, r, "12h", "12 h");
+    opt_s(m, r, "off", "Aus");
+    r->val.t = SV_STR;
+    set_str(r->val.s, sizeof(r->val.s), "24h");
+    r = row(m, "display.big_clock", "Große Uhr in der Stats-Ansicht", SK_BOOL);
+    r->val.t = SV_BOOL;
+    r->val.n = 1;
+    r = row(m, "anim.fps", "Bildrate", SK_NUM);
+    r->min = 10;
+    r->max = 60;
+    r->step = 5;
+    set_str(r->fmt, sizeof(r->fmt), "");
+    r->val.t = SV_NUM;
+    r->val.n = 60;
+    r = row(m, "anim.morph_ms", "Übergang Stats ⇄ Leerlauf", SK_NUM);
+    r->min = 200;
+    r->max = 3000;
+    r->step = 100;
+    set_str(r->fmt, sizeof(r->fmt), "ms");
+    r->val.t = SV_NUM;
+    r->val.n = 1200;
+    r = row(m, "night.start", "Nacht ab", SK_TIME);
+    r->step = 15;
+    r->val.t = SV_STR;
+    set_str(r->val.s, sizeof(r->val.s), "22:30");
+    for (int i = 1; i < 12; i++) {
+        group(m, gn[i], "");
+        r = row(m, "x.y", "Beispiel", SK_BOOL);
+        r->val.t = SV_BOOL;
+    }
+}
+
 EXPORT("width") int width(void) { return W; }
 EXPORT("height") int height(void) { return H; }
 
@@ -164,6 +259,24 @@ EXPORT("render") uint16_t *render(int k)
     memset(fb, 0, sizeof(fb));
     if (k < 3) {
         active_draw(&b, 1.f);
+        return fb;
+    }
+    if (k == 12 || k == 13) {   // Einstellungen; 13 mit offener Palettenauswahl
+        static sm_model_t m;
+        make_settings(&m);
+        settings_init(W, H, NULL);
+        settings_set_config(&c);
+        settings_set_model(&m);
+        memset(fb, 0, sizeof(fb));
+        settings_draw(&b, 0.016f, true, 1000);
+        if (k == 13) {   // auf „Farbpalette“ tippen
+            settings_down(500.f, 64.f + 30.f + 26.f, 1100);
+            settings_up(500.f, 64.f + 30.f + 26.f, 1150);
+            for (int i = 0; i < 40; i++) {
+                memset(fb, 0, sizeof(fb));
+                settings_draw(&b, 0.016f, true, 1200 + i * 16);
+            }
+        }
         return fb;
     }
     if (k == 11) {   // Seite „Dieses Display“ mit Beispielwerten

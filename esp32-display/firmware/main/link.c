@@ -7,6 +7,7 @@
 #include "cJSON.h"
 #include "config.h"
 #include "frame.h"
+#include "settings_model.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -55,6 +56,16 @@ void link_action(const char *action, int seq)
     link_send(buf);
 }
 
+void link_send_set(const char *cfg_json)
+{
+    size_t n = strlen(cfg_json) + 64;
+    char *buf = malloc(n);
+    if (!buf) return;
+    snprintf(buf, n, "{\"type\":\"set\",\"id\":\"%s\",\"cfg\":%s}", dev_id, cfg_json);
+    link_send(buf);
+    free(buf);
+}
+
 static void send_hello(void)
 {
     char buf[200];
@@ -99,6 +110,8 @@ static void handle_frame(const cJSON *o)
     if (cJSON_IsObject(cfg)) {
         config_parse(&c, cfg);
         config_set(&c);
+        const cJSON *ui = cJSON_GetObjectItemCaseSensitive(cfg, "ui");
+        settings_store(cJSON_IsObject(ui) ? ui : NULL, c.rev);
         ESP_LOGI(TAG, "Konfiguration rev %d", c.rev);
     }
     live.night = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "night"));
