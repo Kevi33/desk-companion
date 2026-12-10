@@ -8,6 +8,7 @@
 #include "config.h"
 #include "frame.h"
 #include "settings_model.h"
+#include "clip_data.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -66,6 +67,25 @@ void link_send_set(const char *cfg_json)
     free(buf);
 }
 
+void link_send_clip(const char *op, const char *edit_json)
+{
+    size_t n = (edit_json ? strlen(edit_json) : 0) + 96;
+    char *buf = malloc(n);
+    if (!buf) return;
+    snprintf(buf, n, "{\"type\":\"clip\",\"id\":\"%s\",\"op\":\"%s\"%s%s}", dev_id, op, edit_json ? ",\"edit\":" : "",
+             edit_json ? edit_json : "");
+    link_send(buf);
+    free(buf);
+}
+
+void link_send_pick(int ti, int ii, bool skip)
+{
+    char buf[128];
+    snprintf(buf, sizeof(buf), "{\"type\":\"clip\",\"id\":\"%s\",\"op\":\"%s\",\"ti\":%d,\"ii\":%d}", dev_id,
+             skip ? "skip" : "pick", ti, ii);
+    link_send(buf);
+}
+
 static void send_hello(void)
 {
     char buf[200];
@@ -118,6 +138,9 @@ static void handle_frame(const cJSON *o)
     live.idle = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "idle"));
     live.linked = true;
     config_set_live(&live);
+
+    if (cJSON_HasObjectItem(o, "cl")) clip_store(cJSON_GetObjectItemCaseSensitive(o, "cl"));
+    if (cJSON_HasObjectItem(o, "sg")) suggest_store(cJSON_GetObjectItemCaseSensitive(o, "sg"));
 
     static dc_frame_t fr;   // nur der Link-Task schreibt hinein
     frame_parse(&fr, o, now_ms());

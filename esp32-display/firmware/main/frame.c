@@ -142,6 +142,13 @@ void frame_parse(dc_frame_t *f, const cJSON *o, int64_t rx_ms)
         int more = inum(al, "more", 0);
         f->alert.more = more > 0 ? more : 0;
     }
+    const cJSON *clp = item(o, "clp");
+    f->cl_pos = -1;
+    if (cJSON_IsObject(clp)) {
+        f->has_clp = true;
+        f->cl_play = flag(clp, "play", false);
+        f->cl_pos = inum(clp, "pos", -1);
+    }
 }
 
 // ------------------------------------------------------------ Austausch zwischen Link und Zeichen-Task

@@ -61,6 +61,8 @@ typedef struct {
         bool opened;
         int more;
     } alert;
+    bool has_clp, cl_play;   // "clp": Wiedergabe des Clips am PC
+    int cl_pos;              // Position im Clip (ms), -1 = keine
 } dc_frame_t;
 
 /** Leerer Frame: keine Messwerte, keine Tasks, kein Claude, kein Alert. */

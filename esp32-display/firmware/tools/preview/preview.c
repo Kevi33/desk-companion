@@ -11,6 +11,10 @@
 #include "scene_weather.h"
 #include "scene_device.h"
 #include "scene_settings.h"
+#include "scene_clip.h"
+#include "scene_pick.h"
+#include "png_tiny.h"
+#include "sample_icons.h"
 
 #define W 800
 #define H 480
@@ -259,6 +263,69 @@ EXPORT("render") uint16_t *render(int k)
     memset(fb, 0, sizeof(fb));
     if (k < 3) {
         active_draw(&b, 1.f);
+        return fb;
+    }
+    if (k == 14 || k == 15) {   // Auswahl nach dem Speichern; 15 = KI rechnet noch
+        static dc_suggest_t sg;
+        static uint8_t icons[SG_ICONS * SG_ICON_BYTES];
+        memset(&sg, 0, sizeof(sg));
+        sg.valid = true;
+        set_str(sg.id, sizeof(sg.id), "a1b2c3");
+        set_str(sg.name, sizeof(sg.name), "Clip 7");
+        set_str(sg.text, sizeof(sg.text), "Das war jetzt aber wirklich knapp, Leute");
+        sg.ready = k == 14;
+        const char *t[] = {"Wirklich knapp", "Knapp!", "Puh, Leute"};
+        for (int i = 0; i < 3; i++) set_str(sg.titles[i], sizeof(sg.titles[i]), t[i]);
+        sg.ntitles = 3;
+        sg.rgba = icons;
+        for (int i = 0; i < SG_ICONS && SAMPLE_ICONS[i]; i++) {
+            sg.nicons = i + 1;
+            if (png_decode_b64(SAMPLE_ICONS[i], icons + i * SG_ICON_BYTES, SG_ICON_PX, SG_ICON_PX, &sg.icon_w[i], &sg.icon_h[i]) != 0)
+                sg.icon_w[i] = sg.icon_h[i] = 0;
+        }
+        if (sg.nicons == 0) sg.nicons = 6;
+        pick_init(W, H, NULL);
+        pick_set_config(&c);
+        pick_set(&sg);
+        pick_draw(&b, 0.3f);
+        if (k == 14) {   // zweiten Titel und das Feuer-Emoji wählen
+            pick_down(300.f, 130.f);
+            pick_up(300.f, 130.f);
+            memset(fb, 0, sizeof(fb));
+            pick_draw(&b, 0.016f);
+        }
+        return fb;
+    }
+    if (k == 16 || k == 17) {   // Clip-Editor; 17 mit Schnitt, Stimme fertig und laufender Wiedergabe
+        static dc_clip_t cl;
+        memset(&cl, 0, sizeof(cl));
+        cl.valid = true;
+        set_str(cl.id, sizeof(cl.id), "clip42");
+        cl.dur = 8400;
+        cl.npeaks = 400;
+        for (int i = 0; i < 400; i++) {
+            float x = i / 400.f, env = (x > 0.08f && x < 0.92f) ? 1.f : 0.25f;
+            float v = env * (0.35f + 0.65f * fabsf(sinf(i * 0.21f) * sinf(i * 0.037f + 1.f)));
+            cl.peaks[i] = (uint8_t)(v * 92.f);
+            cl.vpeaks[i] = (uint8_t)(v * 70.f * (fabsf(sinf(i * 0.05f)) > 0.3f ? 1.f : 0.1f));
+        }
+        set_str(cl.voice, sizeof(cl.voice), k == 17 ? "ready" : "none");
+        cl.has_vpeaks = k == 17;
+        clip_init(W, H, NULL);
+        clip_set_config(&c);
+        clip_set(&cl);
+        if (k == 17) {
+            clip_down(22.f + 3, 200.f);   // linken Griff nach rechts ziehen
+            clip_move(110.f, 200.f);
+            clip_up(110.f, 200.f);
+            clip_down(394.f, 18.f + 470.f - 92.f);   // Schneiden an (zweiter Knopf unten)
+            clip_up(394.f, 18.f + 470.f - 92.f);
+            clip_down(420.f, 200.f);   // Stück herausschneiden
+            clip_move(500.f, 200.f);
+            clip_up(500.f, 200.f);
+            clip_live(true, 5600);
+        }
+        clip_draw(&b, 0.5f);
         return fb;
     }
     if (k == 12 || k == 13) {   // Einstellungen; 13 mit offener Palettenauswahl

@@ -16,7 +16,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = os.path.normpath(os.path.join(HERE, "..", "..", "main"))
-SOURCES = ["gfx.c", "gfx_text.c", "font_data.c", "fmt.c", "scene_active.c", "scene_matrix.c", "scene_show.c", "scene_weather.c", "weather_icons.c", "scene_device.c", "scene_settings.c", "config_defaults.c"]
+SOURCES = ["gfx.c", "gfx_text.c", "font_data.c", "fmt.c", "scene_active.c", "scene_matrix.c", "scene_show.c", "scene_weather.c", "weather_icons.c", "scene_device.c", "scene_settings.c", "scene_clip.c", "scene_pick.c", "png_tiny.c", "config_defaults.c"]
 
 
 def find_clang(given):
@@ -36,6 +36,22 @@ def find_clang(given):
     return shutil.which("clang")
 
 
+def write_icons(out):
+    """Beispiel-Emojis für die Auswahl: genau so erzeugt wie in der Bridge (clip_ai.emoji_b64), sonst leer."""
+    icons = []
+    try:
+        sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "bridge")))
+        from companion import clip_ai
+        icons = [clip_ai.emoji_b64(e, 72) for e in ("\U0001F602", "\U0001F525", "\U0001F389", "\U0001F44D", "\U0001F60E", "\U0001F4AC")]
+    except Exception as e:   # noqa: BLE001 – ohne Bridge/Pillow bleiben die Kacheln leer
+        print("Hinweis: keine Beispiel-Emojis (" + str(e) + ")")
+    with open(os.path.join(out, "sample_icons.h"), "w", encoding="ascii") as f:
+        f.write("static const char *const SAMPLE_ICONS[] = {\n")
+        for b in icons:
+            f.write('    "' + b + '",\n')
+        f.write("    0};\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description="PC-Vorschau der Firmware-Ansichten")
     ap.add_argument("--out", default=os.path.join(HERE, "out"))
@@ -45,9 +61,10 @@ def main():
     if not clang:
         sys.exit("clang nicht gefunden (Android-NDK installieren oder --clang angeben).")
     os.makedirs(args.out, exist_ok=True)
+    write_icons(args.out)
     wasm = os.path.join(args.out, "preview.wasm")
     common = ["--target=wasm32", "-O2", "-std=gnu11", "-mbulk-memory", "-nostdlib", "-fno-math-errno",
-              "-Wall", "-Wno-unused-function", "-isystem", os.path.join(HERE, "shim"), "-I", MAIN]
+              "-Wall", "-Wno-unused-function", "-isystem", os.path.join(HERE, "shim"), "-I", MAIN, "-I", args.out]
     objs = []
     for src in [os.path.join(HERE, "shim.c")] + [os.path.join(MAIN, s) for s in SOURCES] + [os.path.join(HERE, "preview.c")]:
         obj = os.path.join(args.out, os.path.basename(src) + ".o")

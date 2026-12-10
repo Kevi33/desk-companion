@@ -14,11 +14,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gfx.h"
+#include "gfx_text.h"
 #include "link.h"
 #include "fmt.h"
 #include "scene_active.h"
 #include "scene_device.h"
 #include "scene_settings.h"
+#include "scene_clip.h"
+#include "scene_pick.h"
 #include "scene_matrix.h"
 #include "scene_show.h"
 #include "scene_weather.h"
@@ -264,6 +267,7 @@ static void take_frame(const dc_frame_t *f, int64_t now_ms)
 {
     ui.frame = *f;
     weather_set_clock(f->local_ms, f->server_ms, now_ms);
+    clip_live(f->has_clp && f->cl_play, f->has_clp ? f->cl_pos : -1);
     ui.has_frame = true;
     if (ui.frame.has_alert && ui.frame.alert.seq == ui.dismissed_seq) ui.frame.has_alert = false;
     if (ui.frame.has_alert && ui.frame.alert.seq == ui.opened_seq) ui.frame.alert.opened = true;
@@ -299,6 +303,44 @@ static void on_long_press(void)
     } else {
         link_action("long_press", -1);
     }
+}
+
+// ------------------------------------------------------------ Kurze Meldungen und Sender für Clip/Auswahl
+static char flash_text[96];
+static float flash_t = 99.f;
+static bool clip_saving;
+static const char *pick_done;
+
+static void flash(const char *s)
+{
+    sb_t b;
+    sb_init(&b, flash_text, sizeof(flash_text));
+    sb_str(&b, s);
+    flash_t = 0.f;
+}
+
+/** Meldung unten als Pille (wie DisplayView.drawFlash). */
+static void draw_flash(gfx_buf_t *b, float dt)
+{
+    if (!flash_text[0] || flash_t > 3.5f) return;
+    flash_t += dt;
+    float a = flash_t < 3.f ? 1.f : fmaxf(0.f, 1.f - (flash_t - 3.f) / 0.5f);
+    float tw = gfx_text_width(flash_text, 17.f, false), cx = BOARD_W / 2.f, cy = BOARD_H - 44.f;
+    gfx_round_rect(b, cx - tw / 2.f - 22.f, cy - 24.f, cx + tw / 2.f + 22.f, cy + 14.f, 19.f, 0x202020, a * 0.88f);
+    gfx_text(b, cx, cy + 1.f, flash_text, 17.f, false, 0xF4F2EC, a, GFX_CENTER);
+}
+
+static void on_clip(const char *op, const char *edit)
+{
+    if (strcmp(op, "save") == 0) clip_saving = true;
+    if (strcmp(op, "discard") == 0) clip_saving = false;
+    link_send_clip(op, edit);
+}
+
+static void on_pick(int ti, int ii, bool skip)
+{
+    pick_done = skip ? "Bleibt bei Wellenform" : "Titel und Bild übernommen";
+    link_send_pick(ti, ii, skip);
 }
 
 // ------------------------------------------------------------ Messwerte für die Seite „Dieses Display“
@@ -457,6 +499,8 @@ static void render_task(void *arg)
     weather_init(BOARD_W, BOARD_H);
     device_init(BOARD_W, BOARD_H);
     settings_init(BOARD_W, BOARD_H, link_send_set);
+    clip_init(BOARD_W, BOARD_H, on_clip);
+    pick_init(BOARD_W, BOARD_H, on_pick);
     temperature_sensor_config_t tcfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
     if (temperature_sensor_install(&tcfg, &tsens) == ESP_OK) temperature_sensor_enable(tsens);
     else tsens = NULL;
@@ -470,7 +514,9 @@ static void render_task(void *arg)
 
     static dc_weather_t wx;
     static sm_model_t sm;
-    uint32_t cfg_seen = 0, frame_seen = 0, wx_seen = 0, sm_seen = 0;
+    static dc_clip_t cl;
+    static dc_suggest_t sgg;
+    uint32_t cfg_seen = 0, frame_seen = 0, wx_seen = 0, sm_seen = 0, cl_seen = 0, sg_seen = 0;
     int prev_page = P_MAIN;
     int bright_set = -1;
     bool ever_linked = false, was_linked = false;
@@ -496,6 +542,8 @@ static void render_task(void *arg)
             weather_set_config(&c);
             device_set_config(&c);
             settings_set_config(&c);
+            clip_set_config(&c);
+            pick_set_config(&c);
             active_set_weather(c.weather_on ? &wx : NULL);
             pages_configure(&c);
         }
@@ -522,6 +570,20 @@ static void render_task(void *arg)
         dc_frame_t fr;
         if (frame_fetch(&fr, &frame_seen)) take_frame(&fr, now_ms);
         if (settings_fetch(&sm, &sm_seen)) settings_set_model(&sm);
+        if (clip_fetch(&cl, &cl_seen)) {   // Editor öffnen (neuer Clip) bzw. schließen (gespeichert/verworfen)
+            bool was = clip_active();
+            clip_set(&cl);
+            if (was && !clip_active()) flash(clip_saving ? "Gespeichert – liegt auf dem nächsten freien Stream-Deck-Platz" : "Clip verworfen");
+            if (was != clip_active()) clip_saving = false;
+        }
+        if (suggest_fetch(&sgg, &sg_seen)) {
+            bool was = pick_active();
+            pick_set(&sgg);
+            if (was && !pick_active()) {
+                flash(pick_done ? pick_done : "Auswahl geschlossen");
+                pick_done = NULL;
+            }
+        }
         if (weather_fetch(&wx, &wx_seen)) {
             weather_set(&wx);
             active_set_weather(c.weather_on ? &wx : NULL);
@@ -533,7 +595,27 @@ static void render_task(void *arg)
                           && !show_leaving();
         int tx, ty;
         bool touching = board_touch(&tx, &ty);
-        if (touching && !touch.down) {
+        bool overlay = clip_active() || pick_active();   // Clip-Editor / Auswahl liegen über allem
+        if (overlay) {
+            if (touching && !touch.down) {
+                touch.down = true;
+                touch.lx = tx;
+                touch.ly = ty;
+                if (clip_active()) clip_down((float)tx, (float)ty);
+                else pick_down((float)tx, (float)ty);
+            } else if (touching) {
+                touch.lx = tx;
+                touch.ly = ty;
+                if (clip_active()) clip_move((float)tx, (float)ty);
+                else pick_move((float)tx, (float)ty);
+            } else if (touch.down) {
+                touch.down = false;
+                if (clip_active()) clip_up((float)touch.lx, (float)touch.ly);
+                else pick_up((float)touch.lx, (float)touch.ly);
+            }
+            pg.touched_at = now_ms;
+            touch.moved = true;   // kein Tippen/Wischen auf der Seite darunter
+        } else if (touching && !touch.down) {
             touch.down = true;
             touch.moved = touch.long_fired = touch.rotating = false;
             touch.x0 = touch.lx = tx;
@@ -601,7 +683,11 @@ static void render_task(void *arg)
         bufs[idx] = fb;
         gfx_buf_t b = {fb, BOARD_W, BOARD_H};
         int cur_id = pg.ids[pg.cur];
-        if (pg.slide == 0.f) {
+        if (overlay) {
+            if (clip_active()) clip_draw(&b, dt);
+            else pick_draw(&b, dt);
+            dirty[idx] = all;
+        } else if (pg.slide == 0.f) {
             if (cur_id == P_MAIN) draw_main(&b, &dirty[idx], true);
             else {
                 draw_page(&b, cur_id, dt, live.linked, now_ms);
@@ -621,7 +707,8 @@ static void render_task(void *arg)
             }
             dirty[idx] = all;
         }
-        if (pg.cur != 0 || pg.slide != 0.f) draw_page_dots(&b, c.accent);
+        if (!overlay && (pg.cur != 0 || pg.slide != 0.f)) draw_page_dots(&b, c.accent);
+        draw_flash(&b, dt);
         busy_ms += (now_us() - t_start) / 1000.f;
         board_present(fb);
 
