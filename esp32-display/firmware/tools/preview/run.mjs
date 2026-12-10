@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const [wasmPath, outDir] = process.argv.slice(2);
-const NAMES = ['stats_aktiv', 'stats_alert', 'stats_uhr', 'matrix', 'morph_matrix', 'morph_kugel', 'kugel'];
+const NAMES = ['stats_aktiv', 'stats_alert', 'stats_uhr', 'matrix', 'morph_matrix', 'morph_kugel', 'kugel', 'wetter_wolkig', 'wetter_regen_nacht', 'wetter_schnee', 'stats_mit_wetter', 'geraet'];
 
 const math = {
   sinf: Math.sin, cosf: Math.cos, powf: Math.pow, expf: Math.exp, atan2f: Math.atan2,

@@ -71,6 +71,13 @@ void config_parse(dc_config_t *c, const cJSON *o)
         c->density = clampf(num(a, "density", 0.45), 0, 1);
         c->fps = (int)clampf(num(a, "fps", 60), 15, 60);
     }
+    const cJSON *wx = cJSON_GetObjectItemCaseSensitive(o, "weather");
+    if (cJSON_IsObject(wx)) {
+        c->weather_on = flag(wx, "enabled", true);
+        c->weather_anim = flag(wx, "anim", true);
+    } else {
+        c->weather_on = false;   // ältere Bridge ohne Wetter: keine leere Seite zeigen
+    }
     const cJSON *n = cJSON_GetObjectItemCaseSensitive(o, "night");
     if (cJSON_IsObject(n)) {
         c->night_brightness = clampf(num(n, "display_brightness", 0.12), 0.02, 1);

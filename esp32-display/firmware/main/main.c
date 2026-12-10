@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "board.h"
+#include "driver/temperature_sensor.h"
+#include "esp_heap_caps.h"
+#include "esp_system.h"
 #include "chime.h"
 #include "config.h"
 #include "esp_log.h"
@@ -12,9 +15,12 @@
 #include "freertos/task.h"
 #include "gfx.h"
 #include "link.h"
+#include "fmt.h"
 #include "scene_active.h"
+#include "scene_device.h"
 #include "scene_matrix.h"
 #include "scene_show.h"
+#include "scene_weather.h"
 
 static const char *TAG = "main";
 
@@ -24,6 +30,7 @@ static const char *TAG = "main";
 #define PEEK_MS 20000        // Tippen zeigt die jeweils andere Ansicht so lange
 #define TAP_SLOP 22          // Pixel Bewegung, ab der aus Tippen Wischen wird (wie die App)
 #define LONG_PRESS_MS 750
+#define PAGE_RETURN_MS 60000 // ohne Berührung zurück zur PC-Seite
 
 static int64_t now_us(void) { return esp_timer_get_time(); }
 
@@ -73,6 +80,77 @@ static struct {
     int cycle_idx;
     float cycle_acc;
 } ui = {.target_idle = true, .morph = 1.f, .dismissed_seq = -1, .opened_seq = -1};
+
+// ------------------------------------------------------------ Wisch-Seiten (wie DisplayView)
+enum { P_MAIN, P_WEATHER, P_DEVICE };
+static struct {
+    int ids[4], n, cur;
+    float slide, target;   // Versatz der aktuellen Seite in Pixeln
+    bool paging, auto_return;
+    int64_t touched_at;
+    int last_alert_seq;
+} pg = {.ids = {P_MAIN, P_DEVICE}, .n = 2, .last_alert_seq = -1};
+
+static void pages_configure(const dc_config_t *c)
+{
+    int want[4], n = 0;
+    want[n++] = P_MAIN;
+    if (c->weather_on) want[n++] = P_WEATHER;
+    want[n++] = P_DEVICE;
+    if (n == pg.n) return;
+    int cur = pg.ids[pg.cur];
+    memcpy(pg.ids, want, sizeof(want));
+    pg.n = n;
+    pg.cur = 0;
+    for (int i = 0; i < n; i++)
+        if (pg.ids[i] == cur) pg.cur = i;
+    pg.slide = pg.target = 0.f;
+    pg.paging = false;
+}
+
+static void go_home(void)
+{
+    pg.cur = 0;
+    pg.slide = pg.target = 0.f;
+    pg.paging = pg.auto_return = false;
+}
+
+/** Laufendes Einrasten abschließen. */
+static void finish_slide(void)
+{
+    if (pg.target <= -BOARD_W + 1.f) pg.cur = (pg.cur + 1) % pg.n;
+    else if (pg.target >= BOARD_W - 1.f) pg.cur = (pg.cur + pg.n - 1) % pg.n;
+    pg.slide = pg.target = 0.f;
+}
+
+/** Einrasten nach dem Loslassen (weich) und Rückkehr zur PC-Seite nach einer Minute ohne Berührung. */
+static void update_paging(float dt, int64_t now_ms)
+{
+    if (pg.paging) return;
+    if (pg.cur != 0 && pg.target == 0.f && pg.slide == 0.f && (pg.auto_return || now_ms - pg.touched_at > PAGE_RETURN_MS)) {
+        pg.auto_return = true;
+        pg.target = pg.cur <= pg.n / 2 ? BOARD_W : -BOARD_W;   // auf kürzestem Weg zurück zu Seite 0
+    }
+    if (pg.slide == pg.target) return;
+    pg.slide += (pg.target - pg.slide) * fminf(1.f, dt * 14.f);
+    if (fabsf(pg.target - pg.slide) < 0.8f) {
+        finish_slide();
+        if (pg.cur == 0) pg.auto_return = false;
+        if (!pg.auto_return) pg.touched_at = now_ms;
+    }
+}
+
+static void draw_page_dots(gfx_buf_t *b, uint32_t accent)
+{
+    float pos = pg.cur - pg.slide / BOARD_W, cx = BOARD_W / 2.f, y = BOARD_H - 13.f;
+    int n = pg.n;
+    for (int i = 0; i < n; i++) {
+        float d = fabsf(i - pos);
+        d = fminf(d, n - d);
+        float on = fmaxf(0.f, 1.f - d);
+        gfx_dot_a(b, cx + (i - (n - 1) / 2.f) * 18.f, y, 3.5f + 1.5f * on, gfx_lerp(0x5F5D58, accent, on), 1.f);
+    }
+}
 
 // Morph-Anker: wo jeder Punkt der Leerlauf-Figur in der Stats-Ansicht sitzt
 #define ANCHORS (MATRIX_MAX > 360 ? MATRIX_MAX : 360)
@@ -180,13 +258,19 @@ static void step_morph(float dt)
 }
 
 /** Neuer Frame von der Bridge: lokal schon weggewischte oder geöffnete Alerts berücksichtigen. */
-static void take_frame(const dc_frame_t *f)
+static void take_frame(const dc_frame_t *f, int64_t now_ms)
 {
     ui.frame = *f;
+    weather_set_clock(f->local_ms, f->server_ms, now_ms);
     ui.has_frame = true;
     if (ui.frame.has_alert && ui.frame.alert.seq == ui.dismissed_seq) ui.frame.has_alert = false;
     if (ui.frame.has_alert && ui.frame.alert.seq == ui.opened_seq) ui.frame.alert.opened = true;
     active_on_frame(&ui.frame);
+    // neuer Alert: sofort zurück auf die PC-Seite, damit er nicht hinter den Wisch-Seiten verschwindet
+    if (ui.frame.has_alert && ui.frame.alert.seq != pg.last_alert_seq) {
+        pg.last_alert_seq = ui.frame.alert.seq;
+        go_home();
+    }
 }
 
 static void on_tap(int64_t now_ms)
@@ -215,32 +299,184 @@ static void on_long_press(void)
     }
 }
 
+// ------------------------------------------------------------ Messwerte für die Seite „Dieses Display“
+static temperature_sensor_handle_t tsens;
+
+static void device_sample(const dc_live_t *live, int bright, float busy_ms, int fps, int64_t now_ms)
+{
+    static device_vals_t v;
+    sb_t s;
+    float frame_ms = fps > 0 ? busy_ms / fps : 0.f;
+    v.load = fps > 0 ? fminf(100.f, busy_ms / 10.f) : NAN;   // Rechenzeit pro Sekunde in %
+    sb_init(&s, v.load_sub, sizeof(v.load_sub));
+    sb_d1(&s, frame_ms);
+    sb_str(&s, " ms · ");
+    sb_int(&s, fps);
+    sb_str(&s, " FPS");
+
+    size_t pt = heap_caps_get_total_size(MALLOC_CAP_SPIRAM), pf = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    v.psram = pt > 0 ? (pt - pf) * 100.f / pt : NAN;
+    sb_init(&s, v.psram_sub, sizeof(v.psram_sub));
+    sb_d1(&s, (pt - pf) / 1048576.0);
+    sb_str(&s, " / ");
+    sb_int(&s, (long)((pt + 524288) / 1048576));
+    sb_str(&s, " MB");
+
+    size_t it = heap_caps_get_total_size(MALLOC_CAP_INTERNAL), inf = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    v.ram = it > 0 ? (it - inf) * 100.f / it : NAN;
+    sb_init(&s, v.ram_sub, sizeof(v.ram_sub));
+    sb_int(&s, (long)((it - inf) / 1024));
+    sb_str(&s, " / ");
+    sb_int(&s, (long)(it / 1024));
+    sb_str(&s, " KB");
+
+    v.bright = (float)bright;
+    sb_init(&s, v.bright_sub, sizeof(v.bright_sub));
+    sb_str(&s, live->night ? "Nachtmodus" : "Tag");
+
+    float t = NAN;
+    if (tsens && temperature_sensor_get_celsius(tsens, &t) != ESP_OK) t = NAN;
+    v.temp = t;
+    sb_init(&s, v.temp_sub, sizeof(v.temp_sub));
+    sb_str(&s, "Chip");
+
+    long up = (long)(now_ms / 1000);
+    sb_init(&s, v.info[0], sizeof(v.info[0]));
+    if (up >= 86400) {
+        sb_int(&s, up / 86400);
+        sb_str(&s, " d ");
+        sb_int(&s, (up % 86400) / 3600);
+        sb_str(&s, " h");
+    } else {
+        sb_int(&s, up / 3600);
+        sb_str(&s, " h ");
+        sb_int(&s, (up % 3600) / 60);
+        sb_str(&s, " min");
+    }
+    sb_init(&s, v.info[1], sizeof(v.info[1]));
+    sb_str(&s, live->linked ? "USB · live" : "keine Bridge");
+    sb_init(&s, v.info[2], sizeof(v.info[2]));
+    sb_str(&s, FW_VERSION);
+    sb_init(&s, v.info[3], sizeof(v.info[3]));
+    sb_str(&s, "ESP-IDF ");
+    sb_str(&s, esp_get_idf_version());
+    device_set(&v);
+}
+
+// ------------------------------------------------------------ Zeichnen
+static float dim = 0.55f;
+
+/** Laufzeit der PC-Seite (Morph, Leerlauf-Wechsel, Simulation) – nur, solange sie zu sehen ist (wie die App). */
+static void step_main(const dc_config_t *c, float dt, bool linked, int64_t now_ms)
+{
+    bool want_idle = effective_idle(linked, now_ms);
+    if (want_idle != ui.target_idle) start_morph(want_idle, c);
+    step_morph(dt);
+    float m = ui.morph;
+    bool idle_settled = !ui.morphing && m >= 0.999f, active_settled = !ui.morphing && m <= 0.001f;
+    update_idle_scene(c, dt, idle_settled, active_settled);
+    bool matrix_shown = ui.idle_scene == 0 || show_leaving();
+    if (matrix_shown || !active_settled) matrix_step(dt, idle_settled && ui.idle_scene == 0);
+    if (ui.idle_scene != 0) show_step(dt);
+}
+
+/** PC-Seite zeichnen. partial: im ruhenden Leerlauf nur löschen, was dieser Puffer zuletzt gezeigt hat. */
+static void draw_main(gfx_buf_t *b, gfx_box_t *dirty, bool partial)
+{
+    static const gfx_box_t all = {0, 0, BOARD_W, BOARD_H};
+    float m = ui.morph;
+    bool idle_settled = !ui.morphing && m >= 0.999f, active_settled = !ui.morphing && m <= 0.001f;
+    bool matrix_shown = ui.idle_scene == 0 || show_leaving();
+    if (idle_settled) {
+        if (partial) {
+            gfx_fill(b, dirty, 0);
+            gfx_box_clear(dirty);
+        } else {
+            gfx_fill(b, &all, 0);
+            *dirty = all;
+        }
+        if (matrix_shown && !show_leaving()) matrix_draw(b, dim, dirty);
+        else show_draw(b, dim, dirty);
+        return;
+    }
+    // Stats und Morph: ganzes Bild neu; die Punkte fliegen aus Ringen und Balken in die Figur
+    gfx_fill(b, &all, 0);
+    *dirty = all;
+    if (active_settled) {
+        active_draw(b, 1.f);
+    } else {
+        float aa = ui.target_idle ? 1.f - smoothstep(0.f, 0.45f, m) : smoothstep(0.55f, 1.f, 1.f - m);
+        if (aa > 0.01f) active_draw(b, aa);
+        if (ui.idle_scene == 0) matrix_draw_morph(b, m, ax, ay, ar, acol);
+        else show_draw_morph(b, m, ax, ay, ar, acol);
+    }
+}
+
+static void draw_page(gfx_buf_t *b, int id, float dt, bool linked, int64_t now_ms)
+{
+    static const gfx_box_t all = {0, 0, BOARD_W, BOARD_H};
+    if (id == P_MAIN) {
+        gfx_box_t d;
+        draw_main(b, &d, false);
+    } else if (id == P_WEATHER) {
+        weather_draw(b, dt, linked, now_ms);   // malt den ganzen Himmel, kein Löschen nötig
+    } else {
+        gfx_fill(b, &all, 0);
+        device_draw(b, dt);
+    }
+}
+
+/** Zwei Seiten nebeneinander: die aktuelle um off verschoben, die Nachbarseite daneben. */
+static void compose(uint16_t *dst, const uint16_t *cur, const uint16_t *other, int off)
+{
+    int W = BOARD_W;
+    for (int y = 0; y < BOARD_H; y++) {
+        uint16_t *d = dst + (size_t)y * W;
+        const uint16_t *c = cur + (size_t)y * W, *o = other + (size_t)y * W;
+        if (off >= 0) {   // nach rechts gezogen: vorherige Seite links
+            memcpy(d, o + (W - off), (size_t)off * 2);
+            memcpy(d + off, c, (size_t)(W - off) * 2);
+        } else {
+            int k = -off;
+            memcpy(d, c + k, (size_t)(W - k) * 2);
+            memcpy(d + (W - k), o, (size_t)k * 2);
+        }
+    }
+}
+
 static void render_task(void *arg)
 {
     show_init(BOARD_W, BOARD_H);
     matrix_init(BOARD_W, BOARD_H);
     active_init(BOARD_W, BOARD_H);
+    weather_init(BOARD_W, BOARD_H);
+    device_init(BOARD_W, BOARD_H);
+    temperature_sensor_config_t tcfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
+    if (temperature_sensor_install(&tcfg, &tsens) == ESP_OK) temperature_sensor_enable(tsens);
+    else tsens = NULL;
     if (BOOT_TEST_PATTERN) test_pattern();
 
-    uint16_t *bufs[2] = {NULL, NULL};
+    uint16_t *bufs[2] = {NULL, NULL}, *off[2] = {NULL, NULL};
     gfx_box_t dirty[2];
     const gfx_box_t all = {0, 0, BOARD_W, BOARD_H};
     gfx_box_clear(&dirty[0]);
     gfx_box_clear(&dirty[1]);
 
-    uint32_t cfg_seen = 0, frame_seen = 0;
+    static dc_weather_t wx;
+    uint32_t cfg_seen = 0, frame_seen = 0, wx_seen = 0;
     int bright_set = -1;
     bool ever_linked = false, was_linked = false;
-    float dim = 0.55f;
     struct {
-        bool down, moved, long_fired;
+        bool down, moved, long_fired, rotating;
         int x0, y0, lx, ly;
         int64_t t0;
     } touch = {0};
     int64_t last = now_us(), fps_t0 = last;
-    int frames = 0;
+    int frames = 0, fps_shown = 0;
+    float busy_ms = 0.f;
 
     for (;;) {
+        int64_t t_start = now_us();
         dc_config_t c;
         dc_live_t live;
         config_get(&c, &live);
@@ -249,6 +485,10 @@ static void render_task(void *arg)
             show_configure(c.dots, c.weights, c.ndots, c.speed);
             matrix_configure(c.cols, c.rows, c.dot_size, c.speed, c.density, c.diagonal, c.dots, c.weights, c.ndots);
             active_set_config(&c);
+            weather_set_config(&c);
+            device_set_config(&c);
+            active_set_weather(c.weather_on ? &wx : NULL);
+            pages_configure(&c);
         }
         int bright = (int)lroundf((live.night ? c.night_brightness : c.brightness) * 100.f);
         if (bright != bright_set) {
@@ -271,80 +511,112 @@ static void render_task(void *arg)
         dim += ((live.linked ? 1.f : 0.55f) - dim) * fminf(1.f, dt * 4.f);
 
         dc_frame_t fr;
-        if (frame_fetch(&fr, &frame_seen)) take_frame(&fr);
+        if (frame_fetch(&fr, &frame_seen)) take_frame(&fr, now_ms);
+        if (weather_fetch(&wx, &wx_seen)) {
+            weather_set(&wx);
+            active_set_weather(c.weather_on ? &wx : NULL);
+        }
 
-        // Touch: Wischen dreht die Figur, Tippen öffnet den Alert bzw. zeigt kurz die andere Ansicht,
-        // langes Drücken verwirft den Alert
-        bool can_rotate = ui.idle_scene != 0 && !ui.morphing && ui.morph >= 0.999f && !show_leaving();
+        // Touch: waagerecht wischen blättert die Seiten, auf Kugel/Formen dreht es die Figur;
+        // Tippen öffnet den Alert bzw. zeigt kurz die andere Ansicht, langes Drücken verwirft den Alert
+        bool can_rotate = pg.cur == 0 && pg.slide == 0.f && ui.idle_scene != 0 && !ui.morphing && ui.morph >= 0.999f
+                          && !show_leaving();
         int tx, ty;
         bool touching = board_touch(&tx, &ty);
         if (touching && !touch.down) {
             touch.down = true;
-            touch.moved = touch.long_fired = false;
+            touch.moved = touch.long_fired = touch.rotating = false;
             touch.x0 = touch.lx = tx;
             touch.y0 = touch.ly = ty;
             touch.t0 = now_ms;
+            pg.paging = false;
+            if (pg.slide != 0.f) finish_slide();   // Einrasten läuft noch: sofort abschließen
+            pg.auto_return = false;
+            pg.touched_at = now_ms;
         } else if (touching) {
-            if (!touch.moved && (abs(tx - touch.x0) > TAP_SLOP || abs(ty - touch.y0) > TAP_SLOP)) touch.moved = true;
-            if (touch.moved && can_rotate) show_drag((float)(tx - touch.lx), (float)(ty - touch.ly), now_ms);
+            int dx = tx - touch.x0, dy = ty - touch.y0;
+            if (!touch.moved && (abs(dx) > TAP_SLOP || abs(dy) > TAP_SLOP)) touch.moved = true;
+            if (!touch.rotating && !pg.paging && !can_rotate && abs(dx) > 22 && abs(dx) > abs(dy) * 1.4f) pg.paging = true;
+            if (pg.paging) {
+                pg.slide = pg.target = fmaxf(-BOARD_W, fminf(BOARD_W, (float)dx));
+            } else {
+                if (!touch.rotating && can_rotate && hypotf((float)dx, (float)dy) > 14.f) touch.rotating = true;
+                if (touch.rotating) show_drag((float)(tx - touch.lx), (float)(ty - touch.ly), now_ms);
+            }
             if (!touch.moved && !touch.long_fired && now_ms - touch.t0 >= LONG_PRESS_MS) {
                 touch.long_fired = true;
                 on_long_press();
             }
             touch.lx = tx;
             touch.ly = ty;
+            pg.touched_at = now_ms;
         } else if (touch.down) {
             touch.down = false;
-            if (touch.moved) {
+            if (pg.paging) {
+                pg.paging = false;
+                float dx = (float)(touch.lx - touch.x0);
+                bool fling = fabsf(dx) > 50.f && now_ms - touch.t0 < 280;
+                pg.target = dx < -BOARD_W * 0.2f || (fling && dx < 0) ? -BOARD_W
+                            : dx > BOARD_W * 0.2f || (fling && dx > 0) ? BOARD_W : 0.f;
+            } else if (touch.rotating) {
                 show_release();
-            } else if (!touch.long_fired) {
+            } else if (!touch.moved && !touch.long_fired && pg.cur == 0 && pg.slide == 0.f) {
                 on_tap(now_ms);
             }
         }
+        update_paging(dt, now_ms);
 
-        bool want_idle = effective_idle(live.linked, now_ms);
-        if (want_idle != ui.target_idle) start_morph(want_idle, &c);
-        step_morph(dt);
+        int other = pg.slide < 0.f ? (pg.cur + 1) % pg.n : (pg.cur + pg.n - 1) % pg.n;
+        bool main_vis = pg.cur == 0 || (pg.slide != 0.f && other == 0);
+        if (main_vis) step_main(&c, dt, live.linked, now_ms);
         link_set_mode_idle(ui.morph > 0.5f);
-        float m = ui.morph;
-        bool idle_settled = !ui.morphing && m >= 0.999f, active_settled = !ui.morphing && m <= 0.001f;
-        update_idle_scene(&c, dt, idle_settled, active_settled);
-        bool matrix_shown = ui.idle_scene == 0 || show_leaving();
-        if (matrix_shown || !active_settled) matrix_step(dt, idle_settled && ui.idle_scene == 0);
-        if (ui.idle_scene != 0) show_step(dt);
         active_step(dt, now_ms);
 
         uint16_t *fb = board_back_buffer();
         int idx = fb == bufs[0] ? 0 : (fb == bufs[1] ? 1 : (bufs[0] ? 1 : 0));
         bufs[idx] = fb;
         gfx_buf_t b = {fb, BOARD_W, BOARD_H};
-        if (idle_settled) {
-            // Leerlauf: nur löschen, was dieser Puffer zuletzt gezeigt hat
-            gfx_fill(&b, &dirty[idx], 0);
-            gfx_box_clear(&dirty[idx]);
-            if (matrix_shown && !show_leaving()) matrix_draw(&b, dim, &dirty[idx]);
-            else show_draw(&b, dim, &dirty[idx]);
-        } else {
-            // Stats und Morph: ganzes Bild neu; die Punkte fliegen aus Ringen und Balken in die Figur
-            gfx_fill(&b, &all, 0);
-            dirty[idx] = all;
-            if (active_settled) {
-                active_draw(&b, 1.f);
-            } else {
-                float aa = ui.target_idle ? 1.f - smoothstep(0.f, 0.45f, m) : smoothstep(0.55f, 1.f, 1.f - m);
-                if (aa > 0.01f) active_draw(&b, aa);
-                if (ui.idle_scene == 0) matrix_draw_morph(&b, m, ax, ay, ar, acol);
-                else show_draw_morph(&b, m, ax, ay, ar, acol);
+        int cur_id = pg.ids[pg.cur];
+        if (pg.slide == 0.f) {
+            if (cur_id == P_MAIN) draw_main(&b, &dirty[idx], true);
+            else {
+                draw_page(&b, cur_id, dt, live.linked, now_ms);
+                dirty[idx] = all;
             }
+        } else {
+            // Beim Blättern beide Seiten fertig zeichnen und verschoben zusammensetzen
+            if (!off[0]) {
+                for (int i = 0; i < 2; i++)
+                    off[i] = heap_caps_malloc((size_t)BOARD_W * BOARD_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            }
+            if (off[0] && off[1]) {
+                gfx_buf_t pa = {off[0], BOARD_W, BOARD_H}, pb = {off[1], BOARD_W, BOARD_H};
+                draw_page(&pa, cur_id, dt, live.linked, now_ms);
+                draw_page(&pb, pg.ids[other], dt, live.linked, now_ms);
+                compose(fb, off[0], off[1], (int)lroundf(pg.slide));
+            }
+            dirty[idx] = all;
         }
+        if (pg.cur != 0 || pg.slide != 0.f) draw_page_dots(&b, c.accent);
+        busy_ms += (now_us() - t_start) / 1000.f;
         board_present(fb);
 
         frames++;
         if (now - fps_t0 >= 1000000) {
             link_set_fps(frames);
+            fps_shown = frames;
             ESP_LOGD(TAG, "%d fps", frames);
+            device_sample(&live, bright_set, busy_ms, fps_shown, now_ms);
+            busy_ms = 0.f;
             frames = 0;
             fps_t0 = now;
+        }
+        // Bildrate begrenzen: anim.fps, auf der Wetter-Seite höchstens 30 (ohne Animation 5) – Himmel braucht keine 60
+        int fps_max = c.fps > 0 ? c.fps : 60;
+        if (cur_id == P_WEATHER && pg.slide == 0.f && !pg.paging) fps_max = fps_max < 30 ? fps_max : (c.weather_anim ? 30 : 5);
+        if (fps_max < 58) {
+            int64_t spent = now_us() - t_start, period = 1000000 / fps_max;
+            if (spent < period) vTaskDelay(pdMS_TO_TICKS((period - spent) / 1000) + 1);
         }
     }
 }

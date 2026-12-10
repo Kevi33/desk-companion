@@ -1,6 +1,7 @@
 // Portiert aus android-app/.../ActiveScene.java (Querformat). Maße in Display-Pixeln: Das Xperia hatte
 // 854 × 480, dieses Display 800 × 480 – die Claude-Spalte wird dadurch 54 Pixel schmaler, sonst gleich.
 #include "scene_active.h"
+#include "weather_icons.h"
 #include <math.h>
 #include <string.h>
 #include "fmt.h"
@@ -113,6 +114,9 @@ static struct {
     char waiting_text[64];
     char alert_hint[80];
     float neck[NECK_LEVELS][2 * NECK_PTS];
+    bool has_wx, wx_day;
+    float wx_t;
+    int wx_code;
 } S;
 
 /** Metaball-Hals zwischen zwei Kreisen (Radius r, Abstand d) wie NeckPaths.build, als Vieleck. */
@@ -503,7 +507,18 @@ static void draw_header(gfx_buf_t *b)
         float dw = txt(b, S.W - M - 16.f - cw, 43.f, S.date_text, 15.f, false, C_DIM, 1.f, GFX_RIGHT);
         right = S.W - M - 16.f - cw - dw - 14.f;
     }
-    // TODO: kleines Wetter (Symbol + Temperatur) links neben der Uhr, sobald die Wetter-Ansicht portiert ist
+    // Wetter: Symbol + Temperatur links neben Datum/Uhr
+    if (S.has_wx && !isnan(S.wx_t)) {
+        char tv[12];
+        sb_t s;
+        sb_init(&s, tv, sizeof(tv));
+        sb_int(&s, fmt_round(S.wx_t));
+        sb_str(&s, "°");
+        float x = right - 4.f;
+        float tw = txt(b, x, 42.f, tv, 19.f, false, C_TEXT, 1.f, GFX_RIGHT);
+        wx_icon(b, x - tw - 16.f, 35.f, 11.f, S.wx_code, S.wx_day, S.alpha);
+        right = x - tw - 34.f;
+    }
     bool alert_on = S.has_f && S.f.has_alert;
     bool working = S.has_f && S.f.act.working;
     uint32_t col = alert_on || working ? S.cfg.accent : C_DIM;
@@ -888,4 +903,13 @@ void active_anchors(float *ax, float *ay, float *ar, uint32_t *acol, const int *
         ar[dst] = pr[src];
         acol[dst] = pc[src];
     }
+}
+
+void active_set_weather(const dc_weather_t *w)
+{
+    S.has_wx = w && w->valid;
+    if (!S.has_wx) return;
+    S.wx_t = w->t;
+    S.wx_code = w->code;
+    S.wx_day = w->day;
 }

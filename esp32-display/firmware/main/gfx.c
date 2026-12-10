@@ -159,7 +159,7 @@ void gfx_round_rect(gfx_buf_t *b, float x0, float y0, float x1, float y1, float 
 }
 
 // ---------------------------------------------------------------- Polygon (Flächen-Akkumulation wie font-rs)
-#define ACC_MAX (160 * 160)
+#define ACC_MAX (420 * 420)   // größte Form (z. B. Sonnenstrahlen der Wetter-Seite)
 static float *acc;
 
 static void acc_line(float *a, int w, int h, float x0, float y0, float x1, float y1)

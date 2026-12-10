@@ -8,6 +8,8 @@
 #include "scene_active.h"
 #include "scene_matrix.h"
 #include "scene_show.h"
+#include "scene_weather.h"
+#include "scene_device.h"
 
 #define W 800
 #define H 480
@@ -90,6 +92,53 @@ static void make_frame(dc_frame_t *f, int k, int64_t ms)
     }
 }
 
+/** Wetter für die Vorschau: 7 = Teils bewölkt, 8 = Regen nachts, 9 = Schnee, 10 = wie 7. */
+static void make_weather(dc_weather_t *w, int k)
+{
+    memset(w, 0, sizeof(*w));
+    w->valid = true;
+    w->serial = (uint32_t)k;
+    set_str(w->place, sizeof(w->place), "Musterstadt");
+    int code = k == 8 ? 63 : (k == 9 ? 73 : 2);
+    w->code = code;
+    set_str(w->text, sizeof(w->text), k == 8 ? "Mäßiger Regen" : (k == 9 ? "Mäßiger Schneefall" : "Teils bewölkt"));
+    w->t = k == 9 ? -2.f : (k == 8 ? 6.f : 7.4f);
+    w->feel = w->t - 3.f;
+    w->hi = w->t + 2.f;
+    w->lo = w->t - 5.f;
+    w->wind = k == 8 ? 28.f : 12.f;
+    w->wdeg = 250;
+    set_str(w->wdir, sizeof(w->wdir), "WSW");
+    w->uv = 1.f;
+    w->hum = 81;
+    w->cloud = 55;
+    w->srm = 8 * 60 + 12;
+    w->ssm = 16 * 60 + 20;
+    set_str(w->sr, sizeof(w->sr), "08:12");
+    set_str(w->ss, sizeof(w->ss), "16:20");
+    w->day = k != 8;
+    w->at = 1796913380000LL - 3600000LL;
+    w->nh = 8;
+    static const char *hl[8] = {"Jetzt", "15", "16", "17", "18", "19", "20", "21"};
+    for (int i = 0; i < 8; i++) {
+        set_str(w->h_label[i], sizeof(w->h_label[i]), hl[i]);
+        w->h_temp[i] = w->t - i * 0.6f + (i == 2 ? 0.8f : 0.f);
+        w->h_code[i] = i < 3 ? code : (i < 5 ? 3 : 61);
+        w->h_pop[i] = i * 12;
+        w->h_day[i] = i < 2;
+    }
+    w->nd = 7;
+    static const char *dl[7] = {"Heute", "Fr", "Sa", "So", "Mo", "Di", "Mi"};
+    static const int dc[7] = {2, 61, 3, 0, 71, 95, 45};
+    for (int i = 0; i < 7; i++) {
+        set_str(w->d_label[i], sizeof(w->d_label[i]), dl[i]);
+        w->d_max[i] = w->t + 2.f - i * 0.7f + (i % 3);
+        w->d_min[i] = w->d_max[i] - 6.f + (i % 2);
+        w->d_code[i] = dc[i];
+        w->d_pop[i] = i * 15;
+    }
+}
+
 EXPORT("width") int width(void) { return W; }
 EXPORT("height") int height(void) { return H; }
 
@@ -115,6 +164,47 @@ EXPORT("render") uint16_t *render(int k)
     memset(fb, 0, sizeof(fb));
     if (k < 3) {
         active_draw(&b, 1.f);
+        return fb;
+    }
+    if (k == 11) {   // Seite „Dieses Display“ mit Beispielwerten
+        device_vals_t v = {.load = 38.f, .psram = 21.f, .ram = 46.f, .bright = 80.f, .temp = 47.5f};
+        set_str(v.load_sub, sizeof(v.load_sub), "6,3 ms · 60 FPS");
+        set_str(v.psram_sub, sizeof(v.psram_sub), "6,8 / 32 MB");
+        set_str(v.ram_sub, sizeof(v.ram_sub), "236 / 512 KB");
+        set_str(v.bright_sub, sizeof(v.bright_sub), "Tag");
+        set_str(v.temp_sub, sizeof(v.temp_sub), "Chip");
+        set_str(v.info[0], sizeof(v.info[0]), "2 h 14 min");
+        set_str(v.info[1], sizeof(v.info[1]), "USB · live");
+        set_str(v.info[2], sizeof(v.info[2]), "0.3.0");
+        set_str(v.info[3], sizeof(v.info[3]), "ESP-IDF v6.1.1");
+        device_init(W, H);
+        device_set_config(&c);
+        device_set(&v);
+        memset(fb, 0, sizeof(fb));
+        device_draw(&b, 0.016f);
+        return fb;
+    }
+    if (k >= 7) {   // Wetter: wolkig am Tag, Regen in der Nacht, Schnee; zuletzt Stats mit Wetter in der Kopfzeile
+        static dc_weather_t w;
+        make_weather(&w, k);
+        if (k == 10) {
+            active_set_weather(&w);
+            active_step(0.016f, total);
+            memset(fb, 0, sizeof(fb));
+            active_draw(&b, 1.f);
+            return fb;
+        }
+        static bool inited;
+        if (!inited) {
+            weather_init(W, H);
+            inited = true;
+        }
+        c.weather_on = true;
+        weather_set_config(&c);
+        weather_set(&w);
+        int64_t local = k == 8 ? LT_BASE + 9 * 3600000LL : LT_BASE;   // Regen: kurz vor Mitternacht
+        weather_set_clock(local, 1796913380000LL - 3600000LL + 300000, 0);
+        for (int i = 0; i < 300; i++) weather_draw(&b, 0.016f, true, i * 16);
         return fb;
     }
     // Leerlauf: Matrix bzw. Kugel 20 s laufen lassen; Morph-Bilder bei 55 % des Wegs aus den Stats

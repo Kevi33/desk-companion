@@ -110,6 +110,13 @@ static void handle_frame(const cJSON *o)
     frame_parse(&fr, o, now_ms());
     frame_store(&fr);
 
+    // Wetter kommt nur bei neuer Revision mit (null = aus)
+    if (cJSON_HasObjectItem(o, "wx")) {
+        static dc_weather_t wx;   // groß, darum nicht auf dem Stack
+        weather_parse(&wx, cJSON_GetObjectItemCaseSensitive(o, "wx"));
+        weather_store(&wx);
+    }
+
     const cJSON *ch = cJSON_GetObjectItemCaseSensitive(o, "chime");
     if (cJSON_IsObject(ch)) {
         int seq = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(ch, "seq"));

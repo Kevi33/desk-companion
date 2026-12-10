@@ -33,7 +33,7 @@ DIGITS = list(" 0123456789:.,%+-–−°/AMP")
 FONTS = [
     (False, 12, FULL), (False, 13, FULL), (False, 14, FULL), (False, 15, FULL), (False, 16, FULL),
     (False, 17, FULL), (False, 19, FULL), (False, 20, FULL), (False, 23, FULL), (False, 30, FULL),
-    (False, 46, DIGITS),
+    (False, 21, FULL), (False, 46, DIGITS), (False, 104, DIGITS),   # 21/104: Wetter-Seite (Ort, große Temperatur)
     (True, 18, FULL), (True, 22, FULL), (True, 46, DIGITS), (True, 96, DIGITS),
 ]
 

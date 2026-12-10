@@ -20,6 +20,7 @@ typedef struct {
     bool diagonal;          // anim.diagonal: auch schräge Brücken
     float density;          // anim.density: Anteil der Punkte mit Brücke
     int fps;                // anim.fps
+    bool weather_on, weather_anim;   // weather.enabled / weather.anim
     char clock[4];          // display.clock: 24h | 12h | off
     bool pace;              // display.pace_marker
     bool m_cpu, m_gpu, m_ram, m_net, m_tasks, m_claude;   // metrics.*: Kacheln an/aus

@@ -22,6 +22,8 @@ void config_defaults(dc_config_t *c)
     c->diagonal = true;
     c->density = 0.45f;
     c->fps = 60;
+    c->weather_on = false;   // erst, wenn die Bridge Wetter meldet (wie Config.java)
+    c->weather_anim = true;
     strcpy(c->clock, "24h");
     c->pace = true;
     c->m_cpu = c->m_gpu = c->m_ram = c->m_net = c->m_tasks = c->m_claude = true;

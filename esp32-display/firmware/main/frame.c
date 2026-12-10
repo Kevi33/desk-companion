@@ -60,6 +60,7 @@ void frame_parse(dc_frame_t *f, const cJSON *o, int64_t rx_ms)
     const cJSON *t = item(o, "t"), *lt = item(o, "lt");
     double server = cJSON_IsNumber(t) ? t->valuedouble : 0;
     f->local_ms = (int64_t)(cJSON_IsNumber(lt) ? lt->valuedouble : server);
+    f->server_ms = (int64_t)server;
     f->idle = flag(o, "idle", false);
     f->night = flag(o, "night", false);
     str(f->why, sizeof(f->why), o, "why", "");
@@ -164,5 +165,98 @@ bool frame_fetch(dc_frame_t *out, uint32_t *seen)
     *out = latest;
     *seen = latest_seq;
     xSemaphoreGive(lock);
+    return true;
+}
+
+// ------------------------------------------------------------ Wetter
+/** Zahl an Stelle i eines Arrays oder NAN. */
+static float anum(const cJSON *a, int i)
+{
+    const cJSON *v = cJSON_GetArrayItem(a, i);
+    return cJSON_IsNumber(v) ? (float)v->valuedouble : NAN;
+}
+
+static int aint(const cJSON *a, int i, int def)
+{
+    const cJSON *v = cJSON_GetArrayItem(a, i);
+    return cJSON_IsNumber(v) ? (int)v->valuedouble : def;
+}
+
+static void astr(char *dst, size_t cap, const cJSON *a, int i)
+{
+    const char *s = cJSON_GetStringValue(cJSON_GetArrayItem(a, i));
+    copy_utf8(dst, cap, s ? s : "");
+}
+
+void weather_parse(dc_weather_t *w, const cJSON *o)
+{
+    uint32_t serial = w->serial;
+    memset(w, 0, sizeof(*w));
+    w->serial = serial + 1;
+    if (!cJSON_IsObject(o)) return;
+    w->valid = true;
+    str(w->place, sizeof(w->place), o, "place", "");
+    str(w->text, sizeof(w->text), o, "text", "");
+    str(w->sr, sizeof(w->sr), o, "sr", "");
+    str(w->ss, sizeof(w->ss), o, "ss", "");
+    str(w->wdir, sizeof(w->wdir), o, "wdir", "");
+    w->t = num(o, "t");
+    w->feel = num(o, "feel");
+    w->hi = num(o, "hi");
+    w->lo = num(o, "lo");
+    w->wind = num(o, "wind");
+    w->uv = num(o, "uv");
+    w->precip = num(o, "pr");
+    w->code = inum(o, "code", -1);
+    w->hum = inum(o, "hum", -1);
+    w->cloud = inum(o, "cc", -1);
+    w->srm = inum(o, "srm", -1);
+    w->ssm = inum(o, "ssm", -1);
+    w->wdeg = inum(o, "wdeg", -1);
+    w->day = inum(o, "day", 1) != 0;
+    const cJSON *at = item(o, "at");
+    w->at = cJSON_IsNumber(at) ? (int64_t)at->valuedouble : 0;
+    const cJSON *hs = item(o, "hours");
+    int n = cJSON_IsArray(hs) ? cJSON_GetArraySize(hs) : 0;
+    w->nh = n < WX_HOURS ? n : WX_HOURS;
+    for (int i = 0; i < w->nh; i++) {
+        const cJSON *h = cJSON_GetArrayItem(hs, i);
+        astr(w->h_label[i], sizeof(w->h_label[i]), h, 0);
+        w->h_temp[i] = anum(h, 1);
+        w->h_code[i] = aint(h, 2, -1);
+        w->h_pop[i] = aint(h, 3, -1);
+        w->h_day[i] = aint(h, 4, 1) != 0;
+    }
+    const cJSON *ds = item(o, "days");
+    n = cJSON_IsArray(ds) ? cJSON_GetArraySize(ds) : 0;
+    w->nd = n < WX_DAYS ? n : WX_DAYS;
+    for (int i = 0; i < w->nd; i++) {
+        const cJSON *d = cJSON_GetArrayItem(ds, i);
+        astr(w->d_label[i], sizeof(w->d_label[i]), d, 0);
+        w->d_max[i] = anum(d, 1);
+        w->d_min[i] = anum(d, 2);
+        w->d_code[i] = aint(d, 3, -1);
+        w->d_pop[i] = aint(d, 4, -1);
+    }
+}
+
+static dc_weather_t wx_latest;
+static SemaphoreHandle_t wx_lock;
+
+void weather_store(const dc_weather_t *w)
+{
+    if (!wx_lock) wx_lock = xSemaphoreCreateMutex();
+    xSemaphoreTake(wx_lock, portMAX_DELAY);
+    wx_latest = *w;
+    xSemaphoreGive(wx_lock);
+}
+
+bool weather_fetch(dc_weather_t *out, uint32_t *seen)
+{
+    if (!wx_lock || wx_latest.serial == *seen) return false;
+    xSemaphoreTake(wx_lock, portMAX_DELAY);
+    *out = wx_latest;
+    *seen = wx_latest.serial;
+    xSemaphoreGive(wx_lock);
     return true;
 }

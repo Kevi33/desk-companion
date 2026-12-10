@@ -2,7 +2,7 @@
 #pragma once
 #include <stdbool.h>
 
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
 
 void link_start(void);
 /** Wird vom Zeichen-Task gesetzt und im status gemeldet. */
