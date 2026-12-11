@@ -26,6 +26,11 @@ nur am USB-Kabel des PCs und startet in 1–2 s.
   einem Ausgang. Beide Lautsprecher parallel an „SPK“ ergeben 4 Ω; dafür ist der NS4168 ausgelegt (2,5 W an 5 V).
   Beide spielen dann denselben Ton, und es wird etwas lauter. Polung bei beiden gleich, sonst löschen sie sich aus.
   Echtes Stereo bräuchte einen zweiten I2S-Verstärker (z. B. MAX98357A) an freien Pins, für Hinweistöne unnötig.
+- Lautsprecher-Maße (laut AZ-Delivery-Datenblatt): 70 × 30 × 16,5 mm ohne Laschen, ca. 23 g, Kabel 420 mm.
+  Er steckt in einer eigenen geschlossenen Kunststoffbox mit vier Schraublaschen; das Gehäuse braucht also nur
+  Schallöffnungen vor der ovalen Membran und Schraubpunkte, keinen eigenen Resonanzraum. Laschenabstand und
+  Lochdurchmesser stehen nicht im Datenblatt – am echten Teil nachmessen. Ob der weiße Stecker wirklich PH2.0
+  (2 mm Raster) ist, an der „SPK“-Buchse prüfen.
 - LED-Leiste (geplant, ersetzt die LEDs des Xperia): adressierbarer Streifen WS2812B oder SK6812 mit 5 V, dicht
   (144 LEDs/m), z. B. 15–20 cm (≈ 22–29 LEDs). Der ESP32-P4 treibt ihn über RMT (`espressif/led_strip`); ein
   Bild für 30 LEDs dauert unter 1 ms, 60 Bilder/s sind leicht. Anzeigen wie in `LedController.java`
@@ -64,7 +69,7 @@ am Gerät getestet.
   - [x] Einstellungen (Kategorien, Schalter, −/+ mit Halten, Auswahlliste, Änderungen als `set` an die Bridge)
   - [ ] Clip-Editor
   - [ ] Auswahl
-- [ ] Gehäuse fürs 5"-Board: Platz für zwei Lautsprecher (je mit Schallöffnungen) und eine LED-Leiste mit
+- [ ] Gehäuse fürs 5"-Board: Platz für zwei Lautsprecher (je 70 × 30 × 16,5 mm plus Laschen, mit Schallöffnungen) und eine LED-Leiste mit
       milchigem Streifen davor; Öffnungen für beide USB-C-Buchsen
 - [ ] LED-Leiste (WS2812B/SK6812) in der Firmware
 
