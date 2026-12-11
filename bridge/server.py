@@ -51,6 +51,28 @@ def setup_logging(verbose: bool) -> None:
         pass
 
 
+def _bind(host: str, port: int, handler, wait_s: float = 90.0):
+    """HTTP-Server an host:port binden. Direkt nach der Anmeldung sperrt Windows den Port manchmal noch kurz
+    (WinError 10013) bzw. eine alte Instanz gibt ihn gerade frei (10048) – dann eine Weile erneut versuchen,
+    statt beim Autostart sofort aufzugeben."""
+    from companion.http_api import BridgeHTTPServer
+
+    deadline = time.monotonic() + wait_s
+    warned = False
+    while True:
+        try:
+            return BridgeHTTPServer((host, port), handler)
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                log.error("Port %s:%d ist belegt oder nicht nutzbar (%s). Läuft die Bridge schon?", host, port, exc)
+                return None
+            if not warned:
+                log.warning("Port %s:%d gerade nicht nutzbar (%s) – versuche es bis zu %d s weiter …",
+                            host, port, exc, int(wait_s))
+                warned = True
+            time.sleep(2.0)
+
+
 def _plugin_token() -> str:
     """Schlüssel für das Stream-Dock-Plugin (einmal erzeugt, liegt neben server.py)."""
     import secrets
@@ -143,11 +165,9 @@ def main() -> int:
 
     host = config.section("server").get("host", "127.0.0.1")
     port = int(config.section("server").get("port", 8080))
-    try:
-        app.bound_host = host     # unveränderlich: Grundlage für LAN-Modus-Entscheidungen in http_api
-        httpd = BridgeHTTPServer((host, port), make_handler(app))
-    except OSError as exc:
-        log.error("Port %s:%d ist belegt oder nicht nutzbar (%s). Läuft die Bridge schon?", host, port, exc)
+    app.bound_host = host     # unveränderlich: Grundlage für LAN-Modus-Entscheidungen in http_api
+    httpd = _bind(host, port, make_handler(app))
+    if httpd is None:
         return 3
 
     pid_file = os.path.join(HERE, "bridge.pid")
