@@ -57,6 +57,8 @@ def _bind(host: str, port: int, handler, wait_s: float = 90.0):
     statt beim Autostart sofort aufzugeben."""
     from companion.http_api import BridgeHTTPServer
 
+    from companion.portcheck import reserved_port_hint
+
     deadline = time.monotonic() + wait_s
     warned = False
     while True:
@@ -65,10 +67,18 @@ def _bind(host: str, port: int, handler, wait_s: float = 90.0):
         except OSError as exc:
             if time.monotonic() >= deadline:
                 log.error("Port %s:%d ist belegt oder nicht nutzbar (%s). Läuft die Bridge schon?", host, port, exc)
+                if getattr(exc, "winerror", None) == 10013:
+                    hint = reserved_port_hint(port)
+                    if hint:
+                        log.error("%s", hint)
                 return None
             if not warned:
                 log.warning("Port %s:%d gerade nicht nutzbar (%s) – versuche es bis zu %d s weiter …",
                             host, port, exc, int(wait_s))
+                if getattr(exc, "winerror", None) == 10013:
+                    hint = reserved_port_hint(port)
+                    if hint:
+                        log.warning("%s", hint)
                 warned = True
             time.sleep(2.0)
 

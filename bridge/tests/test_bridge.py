@@ -863,3 +863,44 @@ class MusicMicTests(unittest.TestCase):
         self.assertFalse(st["on"])
         self.assertTrue(st["error"])
         self.assertFalse(m.set(False)["on"])
+
+
+class PortCheckTests(unittest.TestCase):
+    EXCLUDED = """
+Portausschlussbereiche für das Protokoll "tcp"
+
+Startport      Endport
+----------    --------
+      1135        1234
+      8075        8174
+     50000       50059     *
+
+* - Verwaltete Portausschlüsse.
+"""
+    DYNAMIC = """
+Protokoll tcp Dynamischer Portbereich
+---------------------------------
+Startport      : 1024
+Anzahl von Ports : 64511
+"""
+
+    def test_parse(self):
+        from companion import portcheck
+        self.assertEqual(portcheck.parse_excluded_ranges(self.EXCLUDED),
+                         [(1135, 1234), (8075, 8174), (50000, 50059)])
+        self.assertEqual(portcheck.parse_dynamic_start(self.DYNAMIC), 1024)
+        self.assertIsNone(portcheck.parse_dynamic_start(""))
+
+    def test_hint_names_range_and_fix(self):
+        from companion import portcheck
+        ranges = portcheck.parse_excluded_ranges(self.EXCLUDED)
+        hint = portcheck.build_hint(8080, ranges, 1024)
+        self.assertIn("8075–8174", hint)
+        self.assertIn("start=49152", hint)
+        self.assertIn("net start winnat", hint)
+        # Bereich schon richtig: nur WinNAT neu starten
+        hint2 = portcheck.build_hint(8080, ranges, 49152)
+        self.assertNotIn("start=49152", hint2)
+        self.assertIn("net start winnat", hint2)
+        # Port nicht gesperrt: kein Hinweis
+        self.assertEqual(portcheck.build_hint(8500, ranges, 1024), "")
