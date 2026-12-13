@@ -1,10 +1,4 @@
 @echo off
-setlocal
-set "VBS=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\DeskCompanionBridge.vbs"
-if exist "%VBS%" (
-  del "%VBS%"
-  echo Autostart entfernt.
-) else (
-  echo Kein Autostart-Eintrag gefunden.
-)
+rem Entfernt den Autostart der Bridge (Aufgabe und ggf. alten Eintrag im Autostart-Ordner).
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0autostart.ps1" -Remove
 pause

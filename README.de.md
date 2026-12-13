@@ -202,6 +202,8 @@ Direkt starten (ohne Skript): `bridge\.venv\Scripts\python.exe bridge\server.py`
 
 ### Automatisch mit Windows starten
 * `bridge\autostart_install.bat` – startet die Bridge künftig unsichtbar bei jeder Anmeldung (Log: `bridge\bridge.log`).
+  Dafür legt es eine Aufgabe „DeskCompanionBridge“ in der Aufgabenplanung an (einmal Adminrechte bestätigen); anders
+  als der Autostart-Ordner wartet sie nicht, bis Windows alle anderen Autostart-Programme gestartet hat.
 * `bridge\autostart_uninstall.bat` – entfernt das wieder. `bridge\stop_bridge.bat` beendet eine laufende Bridge.
 
 Linux (systemd-User-Dienst), z. B. `~/.config/systemd/user/desk-companion.service`:
