@@ -50,6 +50,7 @@ final class Config {
     int sleepTimeoutS = 15;
     int linkTimeoutS = 10;
     int bootGraceS = 90;
+    int dropGraceS = 90;
 
     // Metriken
     boolean mCpu = true, mGpu = true, mRam = true, mNet = true, mTasks = true, mClaude = true;
@@ -124,6 +125,7 @@ final class Config {
             c.sleepTimeoutS = (int) clamp(ds.optInt("sleep_timeout_s", 15), 10, 600);
             c.linkTimeoutS = (int) clamp(ds.optInt("link_timeout_s", 10), 3, 120);
             c.bootGraceS = (int) clamp(ds.optInt("boot_grace_s", 90), 0, 600);
+            c.dropGraceS = (int) clamp(ds.optInt("drop_grace_s", 90), 0, 600);
         }
         JSONObject m = o.optJSONObject("metrics");
         if (m != null) {

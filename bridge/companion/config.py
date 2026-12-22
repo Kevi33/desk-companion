@@ -109,6 +109,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "sleep_timeout_s": 15,     # System-Bildschirm-Timeout am Handy
         "link_timeout_s": 10,      # ohne Daten -> Auto-Sleep
         "boot_grace_s": 90,        # nach USB-Strom so lange auf die Bridge warten
+        "drop_grace_s": 90,        # bei USB-Aussetzern so lange den letzten Stand zeigen (0 = aus)
     },
     "metrics": {"cpu": True, "gpu": True, "ram": True, "net": True, "tasks": True, "claude": True},
     "idle": {
@@ -232,6 +233,7 @@ SCHEMA: dict[str, Any] = {
         "sleep_timeout_s": _num(10, 600, True),
         "link_timeout_s": _num(3, 120, True),
         "boot_grace_s": _num(0, 600, True),
+        "drop_grace_s": _num(0, 600, True),
     },
     "metrics": {k: BOOL for k in ("cpu", "gpu", "ram", "net", "tasks", "claude")},
     "idle": {

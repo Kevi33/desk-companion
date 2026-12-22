@@ -29,6 +29,9 @@ import org.json.JSONObject;
  * <li>USB-Strom weg (ErP schaltet USB ab) oder &gt; 10 s keine Daten → {@code FLAG_KEEP_SCREEN_ON}
  * entfernen, LEDs auf 0, ausblenden; das System schaltet das TFT nach dem
  * Bildschirm-Timeout (15 s) ab.</li>
+ * <li>Ausnahme: Brechen die Daten ab, nachdem sie schon flossen (USB-Aussetzer, auch mit kurz fehlendem Strom),
+ * bleibt das Display bis zu {@code drop_grace_s} (Standard 90 s) mit dem letzten Stand an, abgedunkelt mit
+ * "Verbindung zum PC unterbrochen …". Kommen die Daten in der Zeit zurück, geht es ohne Schwarzbild weiter.</li>
  * <li>Daten kommen zurück oder die Bridge schickt den Wake-Broadcast → wieder an.</li>
  * </ul>
  */
@@ -355,8 +358,12 @@ final class Controller implements Link.Sink, DisplayView.Host {
         long now = SystemClock.elapsedRealtime();
         Config c = config;
         boolean linkAlive = lastFrameAt > 0 && now - lastFrameAt < c.linkTimeoutS * 1000L;
-        boolean waiting = !linkAlive && now < waitUntil;
-        boolean wantAwake = !forcedSleep && (linkAlive || waiting) && (plugged || linkAlive);
+        boolean bootWait = !linkAlive && now < waitUntil && plugged;
+        // USB-Aussetzer: Daten flossen bis eben – den letzten Stand noch eine Weile zeigen, auch ohne Strom
+        boolean dropWait = !linkAlive && everConnected && lastFrameAt > 0
+                && now - lastFrameAt < (c.linkTimeoutS + c.dropGraceS) * 1000L;
+        boolean waiting = bootWait || dropWait;
+        boolean wantAwake = !forcedSleep && (linkAlive || waiting);
         String p = forcedSleep ? "sleep" : linkAlive ? (latest != null && latest.idle ? "idle" : "active")
                 : waiting ? "wait" : "sleep";
         presence = p;

@@ -147,6 +147,7 @@ STATIC_ITEMS: list[dict] = [
     _n("display.sleep_timeout_s", "Bildschirm-Timeout", 10, 600, 5, "s"),
     _n("display.link_timeout_s", "Schlafen ohne Daten nach", 3, 120, 1, "s"),
     _n("display.boot_grace_s", "Auf PC-Start warten", 0, 600, 10, "s"),
+    _n("display.drop_grace_s", "Bei USB-Aussetzer an bleiben", 0, 600, 10, "s"),
     _b("adb.auto_reboot_ro", "Neu starten bei Speicherfehler"),
 
     _g("LEDs", "LED-Leiste – braucht Root"),
