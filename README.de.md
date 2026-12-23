@@ -486,6 +486,13 @@ danach `… -m pip install demucs`. Einstellungen: `clips` in `bridge/config.jso
 Abspielgerät, Lautstärke, Ordner). Das Plugin spricht mit `/api/plugin/*` und einem Schlüssel aus
 `bridge/plugin_token.txt`.
 
+### Text mit Datum
+
+Die Stream-Dock-Taste **„Text mit Datum“** schreibt einen festen Text ins gerade aktive Fenster. `{datum}` im Text wird
+beim Drücken zum heutigen Datum (`TT.MM.JJ`), z. B. `{datum} Meier: Kunde informiert`. Den Text stellst du in den
+Eigenschaften der Taste ein; Bild und Titel sind frei wählbar. Die Zwischenablage bleibt unberührt. Getippt wird über
+die Bridge – ist sie aus, zeigt die Taste ein Warnzeichen.
+
 ### Musik ins Mikro (YouTube Music)
 
 Die Stream-Dock-Taste **„Musik ins Mikro“** lässt die anderen (Discord & Co.) die Musik über dein Mikrofon hören.

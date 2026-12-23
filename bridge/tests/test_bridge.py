@@ -904,3 +904,16 @@ Anzahl von Ports : 64511
         self.assertIn("net start winnat", hint2)
         # Port nicht gesperrt: kein Hinweis
         self.assertEqual(portcheck.build_hint(8500, ranges, 1024), "")
+
+
+class DateTextTests(unittest.TestCase):
+    def test_placeholder(self):
+        from datetime import date
+        from companion import keys
+        self.assertEqual(keys.expand_text("{datum} Test: {Datum} {x}", date(2026, 1, 5)), "05.01.26 Test: 05.01.26 {x}")
+
+    def test_events(self):
+        from companion import keys
+        self.assertEqual(keys.text_events("ü"), [(0, 0xFC, 4), (0, 0xFC, 6)])
+        self.assertEqual(keys.text_events("\r\n"), [(0x0D, 0, 0), (0x0D, 0, 2)])
+        self.assertEqual(len(keys.text_events("😀")), 4)

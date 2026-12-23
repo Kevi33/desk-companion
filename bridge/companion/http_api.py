@@ -19,6 +19,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from . import keys
 from .config import PALETTES
 
 log = logging.getLogger("companion.http")
@@ -278,6 +279,14 @@ def make_handler(app):
         def _plugin_route(self, method: str, path: str, body) -> None:
             if not self._plugin_ok():
                 return self._plugin_json({"ok": False, "error": "Schlüssel falsch"}, 403)
+            if method == "POST" and path == "/api/plugin/text":
+                # Taste „Text mit Datum“: tippt ins aktive Fenster – deshalb nur von diesem PC aus, auch im LAN-Modus
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    return self._plugin_json({"ok": False, "error": "nur von diesem PC"}, 403)
+                text = body.get("text") if isinstance(body, dict) else None
+                if not isinstance(text, str) or not text or len(text) > 5000:
+                    return self._plugin_json({"ok": False, "error": "Text fehlt oder ist zu lang"}, 400)
+                return self._plugin_json({"ok": keys.type_text(text)})
             board, clips = getattr(app, "soundboard", None), getattr(app, "clips", None)
             if board is None or clips is None:
                 return self._plugin_json({"ok": False, "error": "Clips aus"}, 503)

@@ -1,13 +1,15 @@
 /*
  * Desk Companion Soundboard – Plugin für die Stream-Dock-Software (Ajazz/MiraBox, Elgato-kompatibles SDK).
  *
- * Drei Aktionen:
+ * Vier Aktionen:
  *  - „Clip aufnehmen“: die Bridge hält die letzten Sekunden PC-Ton fest, das Desk-Companion-Display öffnet
  *    den Schnitt-Editor.
  *  - „Sound-Platz“: freie Plätze holen sich neue Sounds von selbst (der erste sichtbare freie Platz, sortiert
  *    nach Zeile/Spalte). Drücken spielt ab (nochmal drücken stoppt), 2 s halten entfernt den Sound.
  *  - „Musik ins Mikro“: schaltet ein, dass die anderen die Musik aus dem YouTube-Music-Fenster über dein
  *    Mikrofon hören (startet das Fenster bei Bedarf). 2 s halten öffnet nur das Fenster.
+ *  - „Text mit Datum“: schreibt einen festen Text ins aktive Fenster, {datum} wird zum heutigen Datum. Bild und
+ *    Titel bleiben so, wie sie in Stream Dock eingestellt sind (das Plugin setzt hier keine Bilder).
  *
  * Alles läuft über die Bridge (http://127.0.0.1:8080/api/plugin/*) mit dem Schlüssel aus token.js.
  */
@@ -19,6 +21,7 @@ const TOKEN = typeof DC_TOKEN !== "undefined" ? DC_TOKEN : "";
 const A_CAPTURE = "de.deskcompanion.soundboard.capture";
 const A_SLOT = "de.deskcompanion.soundboard.slot";
 const A_MUSIC = "de.deskcompanion.soundboard.music";
+const A_TEXT = "de.deskcompanion.soundboard.text";
 const LONG_MS = 2000;
 const ACCENT = "#D97757";
 
@@ -26,6 +29,7 @@ let ws = null;
 const slots = {};      // context -> {settings, coords, device, downAt, drawn}
 const captures = {};   // context -> {downAt}
 const musics = {};     // context -> {downAt, drawn}
+const texts = {};      // context -> settings der Taste „Text mit Datum“
 let music = null;      // Status „Musik ins Mikro“ von der Bridge
 let sounds = {};       // id -> sound von der Bridge
 let online = false;
@@ -343,6 +347,15 @@ async function onMusicUp(ctx, heldMs) {
   renderMusic();
 }
 
+async function onTextDown(ctx, settings) {
+  try {
+    const r = await api("/api/plugin/text", { text: (settings && settings.text) || "" });
+    if (!r.ok) showAlert(ctx);
+  } catch (e) {
+    showAlert(ctx);
+  }
+}
+
 // ----------------------------------------------------------- Registrierung
 // eslint-disable-next-line no-unused-vars
 function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent) {
@@ -394,6 +407,10 @@ function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent) {
         default:
           break;
       }
+    } else if (d.action === A_TEXT) {
+      if (d.event === "willAppear" || d.event === "didReceiveSettings") texts[ctx] = p.settings || {};
+      else if (d.event === "willDisappear") delete texts[ctx];
+      else if (d.event === "keyDown") onTextDown(ctx, p.settings && p.settings.text ? p.settings : texts[ctx]);
     } else if (d.action === A_CAPTURE) {
       switch (d.event) {
         case "willAppear":

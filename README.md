@@ -490,6 +490,12 @@ The AI voice is optional and large (~1 GB):
 and then `… -m pip install demucs`. Settings: `clips` in `bridge/config.json` (length, devices, microphone,
 output device, volume, folder). The plugin talks to `/api/plugin/*` with a key from `bridge/plugin_token.txt`.
 
+### Text with date
+
+The Stream Dock key **“Text mit Datum”** types a fixed text into the active window. `{datum}` in the text becomes
+today's date (`DD.MM.YY`) when pressed. Edit the text in the key's properties; image and title are up to you. The
+clipboard is left alone. The bridge does the typing – if it is not running, the key shows an alert.
+
 ### Music into the mic (YouTube Music)
 
 The Stream Dock key **“Musik ins Mikro”** lets others (Discord etc.) hear your music through your microphone. Only the
