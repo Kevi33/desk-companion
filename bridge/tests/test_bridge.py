@@ -711,6 +711,12 @@ class ApprovalTests(unittest.TestCase):
         p = self.hook("Bash", {"command": "x"})
         self.assertTrue(self.tap(ask=self.wait_view()["id"], do="allow"))
         self.assertIsNone(self.decision(p))
+        self.wait_view(False)
+        # Aus „Ablehnen“ lässt sich kein „Genehmigen“ machen
+        self.ap.ask = lambda data, gone: dict(ask(data, gone), do="allow")
+        p = self.hook("Bash", {"command": "x"})
+        self.assertTrue(self.tap(ask=self.wait_view()["id"], do="deny"))
+        self.assertIsNone(self.decision(p))
         self.assertIsNone(self.decision(self.hook("Bash", {"command": "x"}, DESK_COMPANION_URL="http://example.invalid")))
 
     def test_content_never_over_http(self):

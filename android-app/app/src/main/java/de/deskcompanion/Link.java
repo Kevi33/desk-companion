@@ -52,6 +52,21 @@ final class Link {
     private volatile long lastPushFrame;
     private volatile long lastPollOk;
     private volatile Socket pushClient;
+    private static final long ASK_TTL_MS = 60000;
+    private final java.util.concurrent.atomic.AtomicReference<AskOut> askOut =
+            new java.util.concurrent.atomic.AtomicReference<AskOut>();
+
+    /** Wartende Antwort auf ein Genehmigungs-Pop-up. */
+    private static final class AskOut {
+        final String json;
+        final long at;
+
+        AskOut(String json, long at) {
+            this.json = json;
+            this.at = at;
+        }
+    }
+
     private final ConcurrentLinkedQueue<String> outbox = new ConcurrentLinkedQueue<String>();
     private Thread pollThread, serverThread;
     volatile String transport = "";
@@ -152,12 +167,14 @@ final class Link {
 
     /**
      * Antwort auf ein Genehmigungs-Pop-up. Geht nur per Push: Über HTTP nimmt die Bridge sie nicht an. Bei einem
-     * USB-Aussetzer wartet sie in der outbox und geht beim Wiederverbinden raus; sie gilt nur für genau diese Anfrage.
+     * USB-Aussetzer wartet sie und geht beim Wiederverbinden raus. Es gibt nur einen Platz: Die letzte Antwort zählt,
+     * nach einer Minute verfällt sie (dann zeigt AskScene das Pop-up wieder).
      * @return true = Verbindung steht, false = wird nachgereicht.
      */
     boolean sendAsk(String id, String what, int n) {
-        outbox.add("{\"type\":\"ask\",\"ask\":" + org.json.JSONObject.quote(id) + ",\"do\":\"" + what + "\""
-                + (n >= 0 ? ",\"n\":" + n : "") + ",\"id\":\"" + deviceId + "\"}");
+        String json = "{\"type\":\"ask\",\"ask\":" + org.json.JSONObject.quote(id) + ",\"do\":\"" + what + "\""
+                + (n >= 0 ? ",\"n\":" + n : "") + ",\"id\":\"" + deviceId + "\"}";
+        askOut.set(new AskOut(json, SystemClock.elapsedRealtime()));
         return pushActive() && pushClient != null;
     }
 
@@ -307,6 +324,8 @@ final class Link {
                     String st = sink.statusJson();
                     write(out, st.length() > 2 ? "{\"type\":\"status\"," + st.substring(1) : st);
                 }
+                AskOut ask = askOut.getAndSet(null);
+                if (ask != null && now - ask.at < ASK_TTL_MS) write(out, ask.json);
                 String msg;
                 while ((msg = outbox.poll()) != null) write(out, msg);
             }

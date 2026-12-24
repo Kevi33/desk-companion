@@ -163,7 +163,8 @@ public final class MainActivity extends Activity {
     }
 
     private void hideSystemUi() {
-        // API 14: LOW_PROFILE/HIDE_NAVIGATION (das Xperia U hat ohnehin Hardware-Sensortasten)
-        view.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LOW_PROFILE | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+        // Ohne HIDE_NAVIGATION: Das Xperia U hat Sensortasten statt einer Leiste, und Android 4.0 schluckt mit dem Flag
+        // die erste Berührung nach dem Start – der erste Tipp auf „Genehmigen“ ginge verloren.
+        view.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LOW_PROFILE);
     }
 }

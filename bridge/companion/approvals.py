@@ -75,7 +75,7 @@ def sign(key: bytes, data: dict, do, n) -> str:
     """Signatur über Zufallswert, angezeigten Inhalt und Entscheidung: Eine Genehmigung gilt nur für das, was wirklich
     am Handy stand – ein zwischengeschaltetes Programm kann keinen anderen Text vorzeigen lassen."""
     shown = json.dumps([data.get(k) for k in SHOWN]).encode("utf-8")
-    msg = f"{data.get('nonce')}|{hashlib.sha256(shown).hexdigest()}|{do}|{n}"
+    msg = json.dumps([data.get("nonce"), hashlib.sha256(shown).hexdigest(), do, n])   # JSON: Feldgrenzen eindeutig
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 

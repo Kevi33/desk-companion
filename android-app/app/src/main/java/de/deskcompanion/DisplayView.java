@@ -128,7 +128,7 @@ final class DisplayView extends View {
     private float lastX, lastY;
     private boolean rotating;   // Finger dreht die 3D-Form
     private long downAt;
-    private boolean longFired, inCorner, fromTop;
+    private boolean longFired, inCorner, fromTop, askTouch;
     private final Runnable longPress = new Runnable() {
         @Override
         public void run() {
@@ -743,7 +743,10 @@ final class DisplayView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float x = (e.getX() - offX) / scale, y = (e.getY() - offY) / scale;
-        if (askShown()) {        // Genehmigungs-Pop-up liegt über allem
+        // Genehmigungs-Pop-up liegt über allem. Eine dort begonnene Berührung gehört ihm bis zum Loslassen, auch wenn es
+        // zwischendurch schließt – sonst hielte die Seite darunter den Rest für ein Wischen.
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) askTouch = askShown();
+        if (askTouch || askShown()) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     asker.down(x, y);

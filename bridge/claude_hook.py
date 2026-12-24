@@ -185,9 +185,11 @@ def permission(data: dict, out) -> None:
     # Gegenstück zu approvals.sign: bindet die Entscheidung an den hier abgeschickten Inhalt
     shown = json.dumps([req.get(k) for k in ("kind", "title", "note", "detail", "cut", "project", "options")])
     shown = hashlib.sha256(shown.encode("utf-8")).hexdigest()
-    signed = f"{req['nonce']}|{shown}|{answer.get('do')}|{answer.get('n')}".encode("utf-8")
+    signed = json.dumps([req["nonce"], shown, answer.get("do"), answer.get("n")]).encode("utf-8")
     if not hmac.compare_digest(hmac.new(key, signed, hashlib.sha256).hexdigest(), str(answer.get("sig"))):
         return          # keine Entscheidung oder nicht von unserer Bridge
+    if labels and answer["do"] == "allow" and not (type(answer.get("n")) is int and 0 <= answer["n"] < len(labels)):
+        return
     decision = None
     if answer.get("do") == "allow":
         decision = {"behavior": "allow"}
