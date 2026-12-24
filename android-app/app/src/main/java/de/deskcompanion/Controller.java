@@ -61,6 +61,8 @@ final class Controller implements Link.Sink, DisplayView.Host {
     private volatile boolean clDirty;
     private volatile Frame.Suggest suggest;
     private volatile boolean sgDirty;
+    private volatile Frame.Ask ask;
+    private volatile boolean askDirty;
     private volatile long lastFrameAt;
     private volatile boolean applyPosted;
     private boolean everConnected;
@@ -131,6 +133,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
         v.setWeather(weather);
         v.setClip(clip);
         v.setSuggest(suggest);
+        v.setAsk(ask);
         a.applyOrientation();
         Frame f = latest;
         if (f != null) v.onFrame(f);
@@ -148,6 +151,13 @@ final class Controller implements Link.Sink, DisplayView.Host {
     @Override
     public void onFrame(Frame f, String transport) {
         lastFrameAt = SystemClock.elapsedRealtime();
+        if (f.hasAsk) {
+            ask = f.ask;
+            askDirty = true;
+        } else if (ask != null && !"push".equals(transport)) {
+            ask = null;             // ohne Push käme die Antwort nicht an und das Pop-up bliebe stehen
+            askDirty = true;
+        }
         if (f.hasSg) {
             link.setKnownSg(f.sgRev);
             suggest = f.sg;
@@ -213,6 +223,10 @@ final class Controller implements Link.Sink, DisplayView.Host {
                 if (sgDirty) {
                     sgDirty = false;
                     view.setSuggest(suggest);
+                }
+                if (askDirty) {
+                    askDirty = false;
+                    view.setAsk(ask);
                 }
                 view.onFrame(f);
             }
@@ -399,7 +413,7 @@ final class Controller implements Link.Sink, DisplayView.Host {
         leds.progress = t != null ? t.progress : Float.NaN;
         leds.load = Float.isNaN(f.cpu) ? 0f : f.cpu;
         leds.claudeWorking = f.act.working;
-        leds.alert = f.alert != null && !f.alert.opened;   // angetippt: nicht mehr blinken
+        leds.alert = ask != null || f.alert != null && !f.alert.opened;   // angetippt: nicht mehr blinken
         leds.night = f.night;
     }
 
@@ -561,6 +575,13 @@ final class Controller implements Link.Sink, DisplayView.Host {
     public void onPick(int ti, int ii, boolean skip) {
         Log.i(TAG, skip ? "Vorschläge übersprungen" : "Auswahl: Titel " + ti + ", Bild " + ii);
         link.sendPick(ti, ii, skip);
+    }
+
+    /** Genehmigungs-Pop-up beantwortet. */
+    @Override
+    public boolean onAsk(String id, String what, int n) {
+        Log.i(TAG, "Genehmigung: " + what);
+        return link.sendAsk(id, what, n);
     }
 
     /** Einstellungsseite: Teilupdate an die Bridge (prüft und speichert wie das Web-UI). */

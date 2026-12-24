@@ -100,6 +100,7 @@ STATIC_ITEMS: list[dict] = [
     _g("Alarme", "Claude-Alarme, Mitteilungen und Tippen"),
     {"p": "claude.alert_on", "l": "Claude-Alarm bei", "k": "subset",
      "o": [[k, _ALERT_NAMES.get(k, k)] for k in ("permission", "question", "elicitation", "idle") if k in ALERT_KINDS]},
+    _b("alerts.approve", "Genehmigen per Pop-up am Handy"),
     _e("alerts.tap", "Tippen auf Alarm", [("focus", "Programm öffnen"), ("dismiss", "Als erledigt wegtippen")]),
     _n("alerts.max_age_min", "Alarme verfallen nach", 1, 120, 1, "min"),
     _b("alerts.apps", "Windows-Mitteilungen"),

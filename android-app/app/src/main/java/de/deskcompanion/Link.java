@@ -150,6 +150,14 @@ final class Link {
                 + ",\"id\":\"" + deviceId + "\"}");
     }
 
+    /** Antwort auf ein Genehmigungs-Pop-up. Geht nur per Push: Über HTTP nimmt die Bridge sie nicht an. */
+    boolean sendAsk(String id, String what, int n) {
+        if (!pushActive() || pushClient == null) return false;
+        outbox.add("{\"type\":\"ask\",\"ask\":" + org.json.JSONObject.quote(id) + ",\"do\":\"" + what + "\""
+                + (n >= 0 ? ",\"n\":" + n : "") + ",\"id\":\"" + deviceId + "\"}");
+        return true;
+    }
+
     private void send(final String json) {
         if (pushActive() && pushClient != null) {
             outbox.add(json);

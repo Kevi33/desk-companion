@@ -558,6 +558,129 @@ class _FakeClaude:
         return None
 
 
+class ApprovalTests(unittest.TestCase):
+    """Genehmigungs-Pop-up: Hook -> Bridge -> Handy -> Entscheidung im Format von Claude Code."""
+
+    def setUp(self):
+        import threading
+        from types import SimpleNamespace
+        from companion import http_api
+        from companion.approvals import Approvals
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = ConfigStore(os.path.join(self.tmp.name, "c.json"))
+        self.rings = []
+        self.ap = Approvals(self.store, self.rings.append)
+        self.hooks = HookTracker(self.store)
+        self.hooks.approvals = self.ap
+        self.state = BridgeState(self.store, None, None, self.hooks, None)
+        self.state.approvals = self.ap
+        app = SimpleNamespace(config=self.store, state=self.state, hooks=self.hooks, approvals=self.ap,
+                              bound_host="127.0.0.1")
+        self.srv = http_api.BridgeHTTPServer(("127.0.0.1", 0), http_api.make_handler(app))
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.tmp.cleanup()
+
+    def hook(self, tool, tool_input):
+        import subprocess
+        p = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "claude_hook.py")],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             env=dict(os.environ, DESK_COMPANION_URL=self.url))
+        p.stdin.write(json.dumps({"hook_event_name": "PermissionRequest", "session_id": "s1", "cwd": "F:/Projekt",
+                                  "tool_name": tool, "tool_input": tool_input}).encode("utf-8"))
+        p.stdin.close()
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        return p
+
+    def wait_view(self, want=True):
+        end = time.time() + 10
+        while time.time() < end:
+            v = self.ap.view()
+            if (v is not None) == want:
+                return v
+            time.sleep(0.02)
+        self.fail("Pop-up " + ("kam nicht" if want else "blieb stehen"))
+
+    def tap(self, transport="push", **msg):
+        return self.state.handle_device({"type": "ask", "id": "handy", **msg}, transport, "dev")["ok"]
+
+    @staticmethod
+    def decision(p):
+        out = p.stdout.read().decode("utf-8")
+        p.wait(10)
+        return json.loads(out)["hookSpecificOutput"]["decision"] if out else None
+
+    def test_allow_and_deny_command(self):
+        for do, behavior in (("allow", "allow"), ("deny", "deny")):
+            p = self.hook("Bash", {"command": "rm -rf x\u202etxt", "description": "Räumt auf",
+                                   "dangerouslyDisableSandbox": True})
+            v = self.wait_view()
+            self.assertEqual((v["title"], v["note"], v["project"]), ("Befehl ausführen?", "Räumt auf", "Projekt"))
+            self.assertIn("rm -rf x\ufffdtxt", v["detail"])            # versteckte Zeichen werden sichtbar
+            self.assertIn("dangerouslyDisableSandbox", v["detail"])
+            self.assertNotIn("session", v)
+            self.assertFalse(self.tap("poll", ask=v["id"], do="allow"))   # nie über HTTP
+            self.assertFalse(self.tap(ask="falsch", do="allow"))
+            self.assertIsNotNone(self.ap.view())
+            self.assertTrue(self.tap(ask=v["id"], do=do))
+            self.assertFalse(self.tap(ask=v["id"], do="allow"))           # nur einmal
+            self.assertEqual(self.decision(p)["behavior"], behavior)
+            self.wait_view(False)
+        self.assertEqual(self.rings, ["s1", "s1"])
+
+    def test_question_and_plan(self):
+        q = {"questions": [{"question": "Farbe?", "header": "F", "multiSelect": False,
+                            "options": [{"label": "Rot", "description": "warm"}, {"label": "Blau"}]}]}
+        p = self.hook("AskUserQuestion", q)
+        v = self.wait_view()
+        self.assertEqual((v["kind"], v["options"]), ("choice", ["Rot", "Blau"]))
+        for bad in (None, 2, -1, True, "1"):
+            self.assertFalse(self.tap(ask=v["id"], do="allow", n=bad))
+        self.assertTrue(self.tap(ask=v["id"], do="allow", n=1))
+        self.assertEqual(self.decision(p)["updatedInput"], dict(q, answers={"Farbe?": "Blau"}))
+        multi = {"questions": [dict(q["questions"][0], multiSelect=True)]}
+        self.assertIsNone(self.decision(self.hook("AskUserQuestion", multi)))   # bleibt am PC
+        p = self.hook("ExitPlanMode", {"plan": "1. bauen"})
+        v = self.wait_view()
+        self.assertTrue(self.tap(ask=v["id"], do="allow"))
+        self.assertEqual(self.decision(p), {"behavior": "allow", "updatedInput": {"plan": "1. bauen"}})
+
+    def test_popup_closes_without_decision(self):
+        p = self.hook("Bash", {"command": "x"})
+        self.wait_view()
+        self.hooks.ingest({"event": "Notification", "session": "s1", "ntype": "permission_prompt"})
+        self.assertIsNone(self.hooks.view()["alert"])      # kein zweiter Alarm zum selben Pop-up
+        p.kill()                                           # am PC beantwortet
+        self.wait_view(False)
+        p = self.hook("Bash", {"command": "x"})
+        self.assertTrue(self.tap(ask=self.wait_view()["id"], do="later"))
+        self.assertIsNone(self.decision(p))
+        self.store.update({"alerts": {"approve": False}})
+        self.assertIsNone(self.decision(self.hook("Bash", {"command": "x"})))
+
+    def test_content_never_over_http(self):
+        self.hook("Bash", {"command": "geheim123"})
+        v = self.wait_view()
+        self.assertNotIn("geheim123", json.dumps(self.hooks.view()))
+        import inspect
+        self.assertNotIn("approvals", inspect.getsource(BridgeState.build_frame) + inspect.getsource(BridgeState.api_state))
+        self.assertTrue(self.tap(ask=v["id"], do="deny"))
+
+    def test_long_content_is_marked(self):
+        import threading
+        t = threading.Thread(target=self.ap.ask, args=({"kind": "permission", "title": "t", "detail": "a" * 5000},))
+        t.start()
+        v = self.wait_view()
+        self.assertTrue(v["cut"] and len(v["detail"]) == 4000)
+        self.ap.decide(v["id"], "deny")
+        t.join(5)
+
+
 if __name__ == "__main__":
     unittest.main()
 

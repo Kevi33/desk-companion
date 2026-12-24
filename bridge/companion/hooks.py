@@ -69,7 +69,7 @@ def _safe(s, limit: int = 64) -> str:
     return s[:limit]
 
 
-def _target(win) -> dict | None:
+def window_target(win) -> dict | None:
     """Fensterziel aus dem Hook (Prozesskette + Konsolenfenster), geprüft und gekürzt."""
     if not isinstance(win, dict):
         return None
@@ -91,6 +91,7 @@ class HookTracker:
     def __init__(self, config, on_alert=None, on_event=None):
         self.config = config
         self.on_alert = on_alert      # (alert_dict) -> None, z. B. Glocke
+        self.approvals = None         # Pop-up-Genehmigungen (approvals.Approvals), von server.py gesetzt
         self.on_event = on_event      # (event_name) -> None, z. B. Claude-Abfrage planen
         self._lock = threading.Lock()
         self.tool_ts: deque[float] = deque()
@@ -137,7 +138,7 @@ class HookTracker:
 
             raised = None
             if event == "Notification" or (event == "PreToolUse" and data.get("tool") == "AskUserQuestion"):
-                raised = self._raise_alert(event, data.get("ntype"), session, project, now, _target(data.get("win")))
+                raised = self._raise_alert(event, data.get("ntype"), session, project, now, window_target(data.get("win")))
             elif event in ("UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd") and session:
                 self._clear_for(session, now)
         if raised and self.on_alert:
@@ -159,6 +160,8 @@ class HookTracker:
         check = "permission" if kind == "other" else kind
         if check not in allowed:
             return None
+        if event == "Notification" and session and self.approvals is not None and self.approvals.pending(session):
+            return None  # steht schon als Pop-up am Handy
         cur = self.alert
         if cur and cur["session"] == session and session and now - cur["at"] < ALERT_TTL_S:
             return None  # AskUserQuestion meldet sich doppelt
@@ -182,6 +185,12 @@ class HookTracker:
         if cur and cur["session"] == session and now >= cur["at"]:
             log.info("Alert erledigt (Sitzung hat weitergemacht)")
             self.alert = None
+
+    def just_raised(self, session: str, within_s: float = 3.0) -> bool:
+        """Hat dieselbe Sitzung eben erst einen Alert ausgelöst? (dann nicht noch einmal läuten)"""
+        with self._lock:
+            cur = self.alert
+            return bool(cur and session and cur["session"] == session and time.time() - cur["at"] < within_s)
 
     # ---------------------------------------------------------- Aktionen
     def _match(self, seq):

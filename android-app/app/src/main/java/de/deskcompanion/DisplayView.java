@@ -49,6 +49,9 @@ final class DisplayView extends View {
 
         /** Titel-/Bildauswahl nach dem Speichern: ti/ii = Index (-1 = behalten/Wellenform), skip = nichts ändern. */
         void onPick(int ti, int ii, boolean skip);
+
+        /** Genehmigungs-Pop-up: what = allow | deny | later, n = Antwort (-1 = keine). @return false = keine Verbindung. */
+        boolean onAsk(String id, String what, int n);
     }
 
     private final Host host;
@@ -59,6 +62,7 @@ final class DisplayView extends View {
     final SettingsScene settings;
     final ClipScene clipEd;
     final PickScene picker;
+    final AskScene asker;
     private boolean clipSaving;
     private String pickDone;
     private String flashText;
@@ -161,6 +165,12 @@ final class DisplayView extends View {
                 DisplayView.this.host.onPick(ti, ii, skip);
             }
         });
+        asker = new AskScene(new AskScene.Sender() {
+            @Override
+            public boolean ask(String id, String what, int n) {
+                return DisplayView.this.host.onAsk(id, what, n);
+            }
+        });
         settings = new SettingsScene(this, new SettingsScene.Sender() {
             @Override
             public void send(String json) {
@@ -200,6 +210,7 @@ final class DisplayView extends View {
         settings.setConfig(c);
         clipEd.setConfig(c);
         picker.setConfig(c);
+        asker.setConfig(c);
         weather.setConfig(c);
         active.setWeather(c.weatherOn ? weatherData : null);
         int[] want = c.weatherOn ? new int[]{P_MAIN, P_WEATHER, P_PHONE, P_SETTINGS} : new int[]{P_MAIN, P_PHONE, P_SETTINGS};
@@ -238,6 +249,29 @@ final class DisplayView extends View {
             pickDone = null;
         }
         wake();
+    }
+
+    /** Genehmigung/Rückfrage von Claude: Pop-up öffnen, aktualisieren oder schließen (null). */
+    void setAsk(Frame.Ask a) {
+        if (asker.setAsk(a)) {      // geht gerade auf: laufende Berührung darunter abbrechen
+            cancelPress();
+            longFired = true;
+            fromTop = false;
+            paging = false;
+            slideTarget = 0f;
+            settings.cancel();
+            clipEd.cancel();
+            picker.cancel();
+            if (rotating) {
+                rotating = false;
+                show.release();
+            }
+        }
+        wake();
+    }
+
+    private boolean askShown() {
+        return connected() && asker.active();
     }
 
     private void flash(String s) {
@@ -441,6 +475,7 @@ final class DisplayView extends View {
         settings.setSize(dw, dh);
         clipEd.setSize(dw, dh);
         picker.setSize(dw, dh);
+        asker.setSize(dw, dh);
         weather.setSize(dw, dh);
         if (slide != 0f) slide = slideTarget = 0f;
         scale = Math.min(w / dw, h / dh);
@@ -480,6 +515,7 @@ final class DisplayView extends View {
 
         if (clipEd.active()) clipEd.draw(c, dt);
         else if (picker.active()) picker.draw(c, dt);
+        if (askShown()) asker.draw(c);
         drawFlash(c, dt);
         if (waiting && !sleeping) drawWaiting(c);
         drawRipple(c, dt);
@@ -518,6 +554,7 @@ final class DisplayView extends View {
         if (pageId() == P_WEATHER && slide == 0f && !paging) {
             fpsNow = Math.min(fpsTarget, cfg.weatherAnim ? 30 : 5);   // Himmel braucht keine 60 FPS – schont das Handy
         }
+        if (askShown()) fpsNow = Math.max(fpsNow, 30);
         if (fpsNow >= 58) {
             invalidate();
         } else {
@@ -706,6 +743,28 @@ final class DisplayView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float x = (e.getX() - offX) / scale, y = (e.getY() - offY) / scale;
+        if (askShown()) {        // Genehmigungs-Pop-up liegt über allem
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    asker.down(x, y);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    asker.move(x, y);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    String done = asker.up(x, y);
+                    if (done != null) flash(done);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    asker.cancel();
+                    break;
+                default:
+                    break;
+            }
+            pageTouchedAt = SystemClock.uptimeMillis();
+            wake();
+            return true;
+        }
         if (clipEd.active()) {   // Schnitt-Editor liegt über allem und bekommt jede Berührung
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:

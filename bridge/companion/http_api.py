@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import select
 import socket
 import sys
 import threading
@@ -353,6 +354,15 @@ def make_handler(app):
                 log.exception("POST %s fehlgeschlagen", path)
                 return self._error(500, str(exc))
 
+        def _client_gone(self) -> bool:
+            """Hat die Gegenstelle die Verbindung geschlossen? (während einer lang laufenden Antwort)"""
+            try:
+                if not select.select([self.connection], [], [], 0)[0]:
+                    return False
+                return self.connection.recv(1, socket.MSG_PEEK) == b""
+            except (OSError, ValueError):
+                return True
+
         def _route_post(self, path: str, body) -> None:
             if path == "/progress":
                 items = body if isinstance(body, list) else [body]
@@ -371,6 +381,12 @@ def make_handler(app):
                 else:
                     raise ValueError('erwartet {"idle": true|false, "seconds": 300} oder {"mode": "auto"}')
                 return self._json({"ok": True})
+            if path == "/hook/permission":
+                # wartet, bis am Handy oder am PC geantwortet wurde (siehe approvals.py)
+                if self.client_address[0] not in ("127.0.0.1", "::1"):
+                    return self._error(403, "nur von diesem PC")
+                approvals = getattr(app, "approvals", None)
+                return self._json(approvals.ask(body, self._client_gone) if approvals else {"do": None})
             if path == "/hook":
                 app.hooks.ingest(body if isinstance(body, dict) else {})
                 return self._json({"ok": True})

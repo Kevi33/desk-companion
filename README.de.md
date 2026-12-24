@@ -318,18 +318,34 @@ Mehrere Konten: im Web-UI bzw. `config.json` unter `claude.config_dirs` eintrage
 python bridge\install_hooks.py
 ```
 
-Trägt `claude_hook.py` für `UserPromptSubmit`, `PostToolUse`, `Stop`, `Notification`, `PreToolUse(AskUserQuestion)`
-und `SessionEnd` in `~/.claude/settings.json` ein (zeigt vorher ein Diff, legt `settings.json.bak` an, lässt fremde Hooks in Ruhe).
+Trägt `claude_hook.py` für `UserPromptSubmit`, `PostToolUse`, `Stop`, `Notification`, `PreToolUse(AskUserQuestion)`,
+`SessionEnd` und `PermissionRequest` in `~/.claude/settings.json` ein (zeigt vorher ein Diff, legt `settings.json.bak` an, lässt fremde Hooks in Ruhe).
 Entfernen: `python bridge\install_hooks.py --uninstall`.
 
 Dann zeigt das Display: **„Frage an dich“**, **„Erlaubnis nötig!“**, **„MCP-Anfrage!“** (optional „Wartet auf dich!“)
 als pulsierendes Banner, die LED blinkt, ein einzelner weicher Hinweiston erklingt (Marimba, Win11-Stil). Das Maskottchen (drei Slime-Punkte oben links) hüpft
 bei jedem neuen Prompt und atmet schneller, je mehr Tools laufen. Übertragen werden nur Ereignisname, Sitzungs-ID,
 Projektordner und – bei Alerts – die Prozesskette des Hooks (PIDs + Programmnamen, siehe unten); keine Prompts, keine Tool-Daten.
+Ausnahme ist das Genehmigungs-Pop-up (nächster Abschnitt): Dafür geht der Inhalt der Anfrage ans Handy.
+
+### Am Handy genehmigen
+
+Braucht Claude Code eine Erlaubnis, erscheint am Handy ein Pop-up mit Ton: Befehl, Datei oder Plan stehen darin, dazu
+**Genehmigen**, **Ablehnen** und **Am PC** (schließt das Pop-up und holt Claude nach vorn). Eine Rückfrage mit einer
+einzelnen Frage zeigt ihre Antworten als Knöpfe; mehrere Fragen auf einmal oder Mehrfachauswahl bleiben am PC.
+
+* Der Dialog am PC steht gleichzeitig offen. **Die erste Antwort zählt**; antwortest du am PC, verschwindet das Pop-up.
+* „Genehmigen“ gilt nur für diese eine Anfrage, es wird keine dauerhafte Regel angelegt.
+* Langer Text lässt sich ziehen. Über 4000 Zeichen steht „Gekürzt“ dabei – dann besser am PC nachsehen.
+* In den ersten 0,7 s nimmt das Pop-up keinen Tipp an, damit nichts aus Versehen genehmigt wird.
+* **Sicherheit:** Anfrage und Antwort laufen nur über die USB-Verbindung (adb), nie über HTTP – auch nicht im LAN-Modus.
+  Der Inhalt wird nicht gespeichert und nicht ins Log geschrieben.
+* Abschalten: Web-UI „Genehmigen per Pop-up am Handy“ bzw. `alerts.approve`. Nach einem Update der Bridge einmal
+  `install_hooks.py` ausführen, damit der Hook `PermissionRequest` eingetragen ist.
 
 ### Antippen = zum Programm springen
 
-Tippen auf den Alarm bestätigt **nichts** – es holt das Programm, das auf dich wartet, am PC in den Vordergrund:
+Tippen auf den Alarm (das Banner, nicht das Pop-up) bestätigt **nichts** – es holt das Programm, das auf dich wartet, am PC in den Vordergrund:
 
 * **Claude Code:** Der Hook merkt sich beim Alarm, in welcher Prozesskette er läuft (Hook → Claude Code → Windows
   Terminal / VS Code / Claude-Desktop-App). Die Bridge holt das erste Programm dieser Kette mit sichtbarem Fenster nach
@@ -588,7 +604,7 @@ Wird beim ersten Start angelegt, vom Web-UI geschrieben und bei Handänderungen 
 | `animation` | `idle` (matrix/kugel/formen/wechsel), `cycle_min`, `speed`, `cols`, `rows`, `dot_size`, `diagonal`, `density`, `fps` (30/45/60), `morph_ms` |
 | `led` | `enabled`, `max_brightness` (0–255), `active_mode` (progress/load/accent/off), `idle_mode` (palette/accent/off), `alert_blink` |
 | `night` | `enabled`, `start`, `end`, `led_off`, `display_brightness`, `mute` |
-| `alerts` | `tap` (focus/dismiss), `max_age_min`, `apps` (Windows-Mitteilungen), `apps_title`, `apps_chime`, `apps_ignore` |
+| `alerts` | `approve` (Genehmigen am Handy), `tap` (focus/dismiss), `max_age_min`, `apps` (Windows-Mitteilungen), `apps_title`, `apps_chime`, `apps_ignore` |
 | `display` | `brightness`, `clock` (24h/12h/off), `orientation` (auto/quer/hoch), `pace_marker`, `sleep_timeout_s`, `link_timeout_s`, `boot_grace_s` |
 | `metrics` | `cpu`, `gpu`, `ram`, `net`, `tasks`, `claude` |
 | `idle` | `mode` (auto/active/idle), `cpu_threshold`, `gpu_threshold`, `net_threshold_mbs`, `idle_after_s`, `active_after_s` |

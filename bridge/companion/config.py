@@ -94,6 +94,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "alerts": {
         "tap": "focus",            # focus = Programm am PC nach vorn holen | dismiss = als erledigt wegtippen
+        "approve": True,           # Claude-Genehmigungen und Rückfragen als Pop-up am Handy beantworten
         "max_age_min": 10,         # Alerts verfallen spätestens nach so vielen Minuten
         "apps": True,              # Windows-Mitteilungen anderer Apps anzeigen
         "apps_title": True,        # Titel der Mitteilung (z. B. Absender) mit anzeigen
@@ -218,6 +219,7 @@ SCHEMA: dict[str, Any] = {
     },
     "alerts": {
         "tap": _enum("focus", "dismiss"),
+        "approve": BOOL,
         "max_age_min": _num(1, 120, True),
         "apps": BOOL,
         "apps_title": BOOL,

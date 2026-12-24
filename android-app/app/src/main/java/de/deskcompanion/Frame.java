@@ -47,6 +47,39 @@ final class Frame {
 
     int sgRev = -1;     // sgr – Revision der Titel-/Bildvorschläge
     boolean hasSg;
+    boolean hasAsk;     // „ask“ war im Frame (nur per Push)
+    Ask ask;            // null = keine Genehmigung offen
+
+    /** Offene Genehmigung oder Rückfrage von Claude (bridge/companion/approvals.py). */
+    static final class Ask {
+        String id = "", kind = "", title = "", note = "", detail = "", project = "";
+        boolean cut;            // Inhalt gekürzt
+        int more;               // weitere Anfragen in der Schlange
+        String[] options = new String[0];
+
+        boolean choice() {
+            return options.length > 0;
+        }
+
+        static Ask parse(JSONObject o) {
+            Ask a = new Ask();
+            a.id = str(o, "id");
+            a.kind = str(o, "kind");
+            a.title = str(o, "title");
+            a.note = str(o, "note");
+            a.detail = str(o, "detail");
+            a.project = str(o, "project");
+            a.cut = o.optBoolean("cut", false);
+            a.more = Math.max(0, o.optInt("more", 0));
+            JSONArray t = o.optJSONArray("options");
+            if (t != null) {
+                a.options = new String[Math.min(4, t.length())];
+                for (int i = 0; i < a.options.length; i++) a.options[i] = t.optString(i);
+            }
+            return a;
+        }
+    }
+
     Suggest sg;         // id == null = keine Auswahl offen
 
     /** Titel-/Bildvorschläge für einen gespeicherten Sound (bridge/companion/clip_ai.py). */
@@ -349,6 +382,11 @@ final class Frame {
             f.hasSg = true;
             JSONObject sg = o.optJSONObject("sg");
             if (sg != null) f.sg = Suggest.parse(sg);
+        }
+        if (o.has("ask")) {
+            f.hasAsk = true;
+            JSONObject ask = o.optJSONObject("ask");
+            if (ask != null) f.ask = Ask.parse(ask);
         }
         JSONObject clp = o.optJSONObject("clp");
         if (clp != null) {

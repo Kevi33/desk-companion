@@ -33,7 +33,11 @@ EVENTS = {
     "Notification": None,
     "PreToolUse": "AskUserQuestion",
     "SessionEnd": None,
+    "PermissionRequest": None,
 }
+# Sekunden, die Claude Code auf den Hook wartet. PermissionRequest wartet auf den Tipp am Handy; der Dialog am PC
+# steht dabei gleichzeitig offen. Etwas mehr als das Maximum von alerts.max_age_min (120 min).
+TIMEOUTS = {"PermissionRequest": 7260}
 
 
 def hook_command() -> str:
@@ -77,7 +81,7 @@ def add_ours(settings: dict) -> dict:
     hooks = out.setdefault("hooks", {})
     cmd = hook_command()
     for event, matcher in EVENTS.items():
-        group: dict = {"hooks": [{"type": "command", "command": cmd, "timeout": 5}]}
+        group: dict = {"hooks": [{"type": "command", "command": cmd, "timeout": TIMEOUTS.get(event, 5)}]}
         if matcher:
             group = {"matcher": matcher, **group}
         hooks.setdefault(event, []).append(group)

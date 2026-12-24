@@ -97,6 +97,7 @@ class PushClient(threading.Thread):
             known_wx: int | None = None
             known_cl: int | None = None
             known_sg: int | None = None
+            known_ask: int | None = None
             buf = b""
             next_send = 0.0
             out = b""
@@ -108,6 +109,12 @@ class PushClient(threading.Thread):
                     known_wx = frame.get("wxr")
                     known_cl = frame.get("clr")
                     known_sg = frame.get("sgr")
+                    if state.approvals is not None:
+                        # Genehmigungs-Pop-up: nur auf diesem Weg, nicht über /stats (siehe approvals.py)
+                        arev = state.approvals.rev
+                        if known_ask != arev:
+                            frame["ask"] = state.approvals.view()
+                            known_ask = arev
                     out = (json.dumps(frame, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
                     interval = self.link.config.section("adb").get("push_interval_ms", 300) / 1000.0
                     next_send = now + interval

@@ -14,6 +14,7 @@ from datetime import datetime
 from . import PROTOCOL_VERSION, __version__, focus, keys
 from .config import night_active
 from .device_settings import filter_settable
+from .hooks import window_target
 
 log = logging.getLogger("companion.state")
 
@@ -94,6 +95,7 @@ class BridgeState:
         self.tasks = tasks
         self.apps = apps          # Mitteilungen anderer Apps (notifications.AppAlerts)
         self.weather = weather    # Wetter-Seite (weather.Weather)
+        self.approvals = None     # Pop-up-Genehmigungen (approvals.Approvals), von server.py gesetzt
         self.clips = None         # Sound-Clips (clips.ClipManager), von server.py gesetzt
         self.idle = IdleDecider()
         self.started = time.time()
@@ -269,9 +271,22 @@ class BridgeState:
             return self._action(str(msg.get("action", "")), msg.get("seq"))
         if typ == "set":
             return self._device_set(msg.get("cfg"))
+        if typ == "ask":
+            return self._decide(msg, transport)
         if typ == "clip" and self.clips is not None:
             return self.clips.handle(msg)
         return {"ok": True}
+
+    def _decide(self, msg: dict, transport: str) -> dict:
+        """Antwort auf ein Genehmigungs-Pop-up – nur über den adb-Push-Kanal, nie über HTTP (siehe approvals.py)."""
+        if transport != "push" or self.approvals is None:
+            return {"ok": False, "error": "nur über USB"}
+        item = self.approvals.decide(msg.get("ask"), msg.get("do"), msg.get("n"))
+        if item and msg.get("do") == "later":
+            target = window_target(item.get("win"))
+            if target:
+                focus.focus_target(target)
+        return {"ok": item is not None}
 
     def _device_set(self, partial) -> dict:
         """Teilupdate vom Handy: nur Pfade aus device_settings.SETTABLE, Prüfung wie beim Web-UI."""
