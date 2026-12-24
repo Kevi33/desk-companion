@@ -50,7 +50,7 @@ final class DisplayView extends View {
         /** Titel-/Bildauswahl nach dem Speichern: ti/ii = Index (-1 = behalten/Wellenform), skip = nichts ändern. */
         void onPick(int ti, int ii, boolean skip);
 
-        /** Genehmigungs-Pop-up: what = allow | deny | later, n = Antwort (-1 = keine). @return false = keine Verbindung. */
+        /** Genehmigungs-Pop-up: what = allow | deny | later, n = Antwort (-1 = keine). @return false = wird nachgereicht. */
         boolean onAsk(String id, String what, int n);
     }
 

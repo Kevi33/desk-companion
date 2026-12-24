@@ -182,7 +182,10 @@ def permission(data: dict, out) -> None:
         threading.Thread(target=watch_transcript, daemon=True,
                          args=(str(data["transcript_path"]), tool, ti, lambda: os._exit(0))).start()
     answer = post("/hook/permission", req, 1850)
-    signed = f"{req['nonce']}|{answer.get('do')}|{answer.get('n')}".encode("utf-8")
+    # Gegenstück zu approvals.sign: bindet die Entscheidung an den hier abgeschickten Inhalt
+    shown = json.dumps([req.get(k) for k in ("kind", "title", "note", "detail", "cut", "project", "options")])
+    shown = hashlib.sha256(shown.encode("utf-8")).hexdigest()
+    signed = f"{req['nonce']}|{shown}|{answer.get('do')}|{answer.get('n')}".encode("utf-8")
     if not hmac.compare_digest(hmac.new(key, signed, hashlib.sha256).hexdigest(), str(answer.get("sig"))):
         return          # keine Entscheidung oder nicht von unserer Bridge
     decision = None

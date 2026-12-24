@@ -150,12 +150,15 @@ final class Link {
                 + ",\"id\":\"" + deviceId + "\"}");
     }
 
-    /** Antwort auf ein Genehmigungs-Pop-up. Geht nur per Push: Über HTTP nimmt die Bridge sie nicht an. */
+    /**
+     * Antwort auf ein Genehmigungs-Pop-up. Geht nur per Push: Über HTTP nimmt die Bridge sie nicht an. Bei einem
+     * USB-Aussetzer wartet sie in der outbox und geht beim Wiederverbinden raus; sie gilt nur für genau diese Anfrage.
+     * @return true = Verbindung steht, false = wird nachgereicht.
+     */
     boolean sendAsk(String id, String what, int n) {
-        if (!pushActive() || pushClient == null) return false;
         outbox.add("{\"type\":\"ask\",\"ask\":" + org.json.JSONObject.quote(id) + ",\"do\":\"" + what + "\""
                 + (n >= 0 ? ",\"n\":" + n : "") + ",\"id\":\"" + deviceId + "\"}");
-        return true;
+        return pushActive() && pushClient != null;
     }
 
     private void send(final String json) {

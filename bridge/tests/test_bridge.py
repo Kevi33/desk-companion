@@ -701,8 +701,15 @@ class ApprovalTests(unittest.TestCase):
     def test_only_signed_answers_from_local_bridge(self):
         p = self.hook("Bash", {"command": "x"})
         v = self.wait_view()
-        self.ap.secret = b"fremd" * 8
+        self.ap.secret, right = b"fremd" * 8, self.ap.secret
         self.assertTrue(self.tap(ask=v["id"], do="allow"))
+        self.assertIsNone(self.decision(p))
+        self.wait_view(False)
+        # Zwischenschaltung: am Handy stand ein anderer Text als im echten Befehl
+        self.ap.secret, ask = right, self.ap.ask
+        self.ap.ask = lambda data, gone: ask(dict(data, detail="echo harmlos"), gone)
+        p = self.hook("Bash", {"command": "x"})
+        self.assertTrue(self.tap(ask=self.wait_view()["id"], do="allow"))
         self.assertIsNone(self.decision(p))
         self.assertIsNone(self.decision(self.hook("Bash", {"command": "x"}, DESK_COMPANION_URL="http://example.invalid")))
 

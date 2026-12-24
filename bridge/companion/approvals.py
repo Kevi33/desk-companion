@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
@@ -67,8 +68,15 @@ def load_secret(path: str) -> bytes:
     return key.encode("ascii")
 
 
-def sign(key: bytes, nonce: str, do, n) -> str:
-    return hmac.new(key, f"{nonce}|{do}|{n}".encode("utf-8"), hashlib.sha256).hexdigest()
+SHOWN = ("kind", "title", "note", "detail", "cut", "project", "options")
+
+
+def sign(key: bytes, data: dict, do, n) -> str:
+    """Signatur über Zufallswert, angezeigten Inhalt und Entscheidung: Eine Genehmigung gilt nur für das, was wirklich
+    am Handy stand – ein zwischengeschaltetes Programm kann keinen anderen Text vorzeigen lassen."""
+    shown = json.dumps([data.get(k) for k in SHOWN]).encode("utf-8")
+    msg = f"{data.get('nonce')}|{hashlib.sha256(shown).hexdigest()}|{do}|{n}"
+    return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _squash(s: str) -> str:
@@ -181,8 +189,7 @@ class Approvals:
         ans = item["answer"]
         if not ans or ans["do"] not in ("allow", "deny"):
             return none
-        nonce = data["nonce"] if isinstance(data.get("nonce"), str) else ""
-        return dict(ans, sig=sign(self.secret, nonce, ans["do"], ans.get("n")))
+        return dict(ans, sig=sign(self.secret, data, ans["do"], ans.get("n")))
 
     def pending(self, session: str) -> bool:
         with self._cond:

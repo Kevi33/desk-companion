@@ -17,12 +17,13 @@ import java.util.List;
  */
 final class AskScene {
     interface Sender {
-        /** what = allow | deny | later, n = gewählte Antwort (-1 = keine). @return false = keine Verbindung. */
+        /** what = allow | deny | later, n = gewählte Antwort (-1 = keine). @return false = Verbindung gerade weg, Antwort wird nachgereicht. */
         boolean ask(String id, String what, int n);
     }
 
     private static final long GUARD_MS = 700;
     private static final long RESEND_MS = 3000;   // kam die Antwort nicht an, erscheint das Pop-up wieder
+    private static final long LATE_MS = 60000;    // Antwort wartet auf das Wiederverbinden
     private static final int LATER = 0, DENY = 1, ALLOW = 2, OPTION = 10;
     private static final int GREEN = 0xFF2F8F57, RED = 0xFF8E3B34, WARN = 0xFFE0A030;
 
@@ -127,9 +128,10 @@ final class AskScene {
         dragging = false;
         if (p < 0 || !active() || hit(x, y) != p) return null;
         String what = p == LATER ? "later" : p == DENY ? "deny" : "allow";
-        if (!sender.ask(ask.id, what, p >= OPTION ? p - OPTION : -1)) return "Keine USB-Verbindung – bitte am PC antworten";
+        boolean sent = sender.ask(ask.id, what, p >= OPTION ? p - OPTION : -1);
         doneId = ask.id;
-        doneAt = SystemClock.uptimeMillis();
+        doneAt = SystemClock.uptimeMillis() + (sent ? 0 : LATE_MS);
+        if (!sent) return "USB kurz weg – Antwort wird nachgereicht";
         return p == LATER ? "Weiter am PC" : p == DENY ? "Abgelehnt" : p == ALLOW ? "Genehmigt" : ask.options[p - OPTION];
     }
 
