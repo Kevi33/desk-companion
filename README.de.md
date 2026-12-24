@@ -340,6 +340,7 @@ einzelnen Frage zeigt ihre Antworten als Knöpfe; mehrere Fragen auf einmal oder
 * In den ersten 0,7 s nimmt das Pop-up keinen Tipp an, damit nichts aus Versehen genehmigt wird.
 * **Sicherheit:** Anfrage und Antwort laufen nur über die USB-Verbindung (adb), nie über HTTP – auch nicht im LAN-Modus.
   Der Inhalt wird nicht gespeichert und nicht ins Log geschrieben.
+* Nach 30 Minuten ohne Antwort verschwindet das Pop-up; der Dialog am PC wartet weiter.
 * Abschalten: Web-UI „Genehmigen per Pop-up am Handy“ bzw. `alerts.approve`. Nach einem Update der Bridge einmal
   `install_hooks.py` ausführen, damit der Hook `PermissionRequest` eingetragen ist.
 

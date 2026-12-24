@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from companion import __version__  # noqa: E402
-from companion.approvals import Approvals  # noqa: E402
+from companion.approvals import Approvals, load_secret  # noqa: E402
 from companion.config import ConfigStore  # noqa: E402
 
 log = logging.getLogger("bridge")
@@ -160,7 +160,8 @@ def main() -> int:
     app.apps.on_alert = lambda alert: app.state.ring("alert")
 
     # Genehmigungs-Pop-up am Handy: läutet wie ein Alarm, aber nicht doppelt zur selben Rückfrage
-    app.approvals = Approvals(config, lambda session: None if app.hooks.just_raised(session) else app.state.ring("alert"))
+    app.approvals = Approvals(config, lambda session: None if app.hooks.just_raised(session) else app.state.ring("alert"),
+                              load_secret(os.path.join(HERE, "approval_secret.txt")))
     app.hooks.approvals = app.approvals
     app.state.approvals = app.approvals
 

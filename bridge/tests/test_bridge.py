@@ -565,11 +565,13 @@ class ApprovalTests(unittest.TestCase):
         import threading
         from types import SimpleNamespace
         from companion import http_api
-        from companion.approvals import Approvals
+        from companion.approvals import Approvals, load_secret
         self.tmp = tempfile.TemporaryDirectory()
         self.store = ConfigStore(os.path.join(self.tmp.name, "c.json"))
         self.rings = []
-        self.ap = Approvals(self.store, self.rings.append)
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.ap = Approvals(self.store, self.rings.append, load_secret(os.path.join(root, "approval_secret.txt")))
+        self.log = os.path.join(self.tmp.name, "t.jsonl")
         self.hooks = HookTracker(self.store)
         self.hooks.approvals = self.ap
         self.state = BridgeState(self.store, None, None, self.hooks, None)
@@ -585,13 +587,14 @@ class ApprovalTests(unittest.TestCase):
         self.srv.server_close()
         self.tmp.cleanup()
 
-    def hook(self, tool, tool_input):
+    def hook(self, tool, tool_input, **env):
         import subprocess
         p = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "claude_hook.py")],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             env=dict(os.environ, DESK_COMPANION_URL=self.url))
+                             env=dict(os.environ, **{"DESK_COMPANION_URL": self.url, **env}))
         p.stdin.write(json.dumps({"hook_event_name": "PermissionRequest", "session_id": "s1", "cwd": "F:/Projekt",
-                                  "tool_name": tool, "tool_input": tool_input}).encode("utf-8"))
+                                  "tool_name": tool, "tool_input": tool_input,
+                                  "transcript_path": self.log}).encode("utf-8"))
         p.stdin.close()
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)
@@ -645,10 +648,12 @@ class ApprovalTests(unittest.TestCase):
         self.assertEqual(self.decision(p)["updatedInput"], dict(q, answers={"Farbe?": "Blau"}))
         multi = {"questions": [dict(q["questions"][0], multiSelect=True)]}
         self.assertIsNone(self.decision(self.hook("AskUserQuestion", multi)))   # bleibt am PC
-        p = self.hook("ExitPlanMode", {"plan": "1. bauen"})
+        self.assertIsNone(self.decision(self.hook("ExitPlanMode", {"allowedPrompts": ["alles"]})))   # Plan fehlt
+        p = self.hook("ExitPlanMode", {"plan": "1. bauen", "allowedPrompts": ["Tests"]})
         v = self.wait_view()
+        self.assertIn("allowedPrompts", v["detail"])       # mitgenehmigte Rechte sind sichtbar
         self.assertTrue(self.tap(ask=v["id"], do="allow"))
-        self.assertEqual(self.decision(p), {"behavior": "allow", "updatedInput": {"plan": "1. bauen"}})
+        self.assertEqual(self.decision(p), {"behavior": "allow", "updatedInput": {"plan": "1. bauen", "allowedPrompts": ["Tests"]}})
 
     def test_popup_closes_without_decision(self):
         p = self.hook("Bash", {"command": "x"})
@@ -662,6 +667,44 @@ class ApprovalTests(unittest.TestCase):
         self.assertIsNone(self.decision(p))
         self.store.update({"alerts": {"approve": False}})
         self.assertIsNone(self.decision(self.hook("Bash", {"command": "x"})))
+
+    def test_answer_on_pc_seen_in_transcript(self):
+        def add(*parts):
+            with open(self.log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"message": {"content": list(parts)}}) + "\n")
+        use = {"type": "tool_use", "name": "Bash", "input": {"command": "x"}}
+        add(dict(use, id="alt"))
+        add({"type": "tool_result", "tool_use_id": "alt"})     # derselbe Befehl lief schon einmal
+        add(dict(use, id="neu"))
+        p = self.hook("Bash", {"command": "x"})
+        self.wait_view()
+        add({"type": "tool_result", "tool_use_id": "fremd"})
+        time.sleep(1.2)
+        self.assertIsNotNone(self.ap.view())
+        add({"type": "tool_result", "tool_use_id": "neu", "is_error": True})
+        self.wait_view(False)
+        self.assertIsNone(self.decision(p))
+
+    def test_answer_on_pc_seen_by_started_command(self):
+        import subprocess
+        from companion.approvals import ClaudeWatch
+        cmd = "import time; time.sleep(6) # 'Marke 4711'"
+        w = ClaudeWatch({"chain": [[1, "bash.exe"], [os.getpid(), "claude.exe"]]}, cmd)
+        self.assertFalse(w.done())
+        p = subprocess.Popen([sys.executable, "-c", cmd])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.assertTrue(w.done())
+        self.assertFalse(ClaudeWatch({"chain": [[os.getpid(), "claude.exe"]]}, "anderer Befehl").done())
+        self.assertFalse(ClaudeWatch(None, cmd).done())
+
+    def test_only_signed_answers_from_local_bridge(self):
+        p = self.hook("Bash", {"command": "x"})
+        v = self.wait_view()
+        self.ap.secret = b"fremd" * 8
+        self.assertTrue(self.tap(ask=v["id"], do="allow"))
+        self.assertIsNone(self.decision(p))
+        self.assertIsNone(self.decision(self.hook("Bash", {"command": "x"}, DESK_COMPANION_URL="http://example.invalid")))
 
     def test_content_never_over_http(self):
         self.hook("Bash", {"command": "geheim123"})

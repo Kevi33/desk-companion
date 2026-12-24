@@ -15,15 +15,21 @@ PermissionRequest ist der Sonderfall: Damit du am Handy siehst, was du genehmigs
 geht hier auch der Inhalt der Anfrage (Befehl, Datei, Frage) an die Bridge auf
 diesem PC und von dort nur per USB ans Handy. Das Skript wartet auf deinen Tipp und
 gibt dann die Entscheidung aus. Der Dialog am PC steht gleichzeitig offen; antwortest
-du dort, beendet Claude Code das Skript. Ohne Antwort gibt es nichts aus.
+du dort, merkt das Skript es am Sitzungsprotokoll und endet. Ohne Antwort gibt es nichts aus.
 
 Sonst gibt das Skript nichts aus (Hook-Ausgaben können beim Modell landen), wartet
 höchstens ~0,6 s und endet immer mit Exit-Code 0 – auch wenn die Bridge nicht
 läuft. Einrichtung: ``python install_hooks.py``.
 """
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sys
+import threading
+import time
+import urllib.parse
 import urllib.request
 
 
@@ -84,7 +90,9 @@ def describe(tool: str, ti: dict) -> dict:
         extra = [f"[{k}: {_lines(v)}]" for k, v in ti.items() if k not in ("command", "description", "timeout")]
         return {"title": "Befehl ausführen?", "note": note, "detail": "\n".join(extra + [_lines(ti.get("command", ""))])}
     if tool == "ExitPlanMode":
-        return {"title": "Plan genehmigen?", "note": "", "detail": _lines(ti.get("plan", ""))}
+        # Mitgelieferte Erlaubnisse und alles Weitere stehen vor dem Plan, damit nichts ungesehen mitgenehmigt wird
+        extra = [f"[{k}: {_lines(v)}]" for k, v in ti.items() if k not in ("plan", "planFilePath")]
+        return {"title": "Plan genehmigen?", "note": "", "detail": "\n".join(extra + [_lines(ti["plan"])])}
     title = {"Edit": "Datei ändern?", "MultiEdit": "Datei ändern?", "Write": "Datei schreiben?",
              "NotebookEdit": "Notebook ändern?", "Read": "Datei lesen?", "WebFetch": "Webseite abrufen?",
              "WebSearch": "Im Web suchen?"}.get(tool)
@@ -94,6 +102,42 @@ def describe(tool: str, ti: dict) -> dict:
     return {"title": title, "note": "", "detail": "\n".join(f"{k}: {_lines(v)}" for k, v in ti.items())}
 
 
+def watch_transcript(path: str, tool: str, ti: dict, done, poll_s: float = 0.5) -> None:
+    """Ruft ``done()``, sobald im Sitzungsprotokoll das Ergebnis genau dieses Tool-Aufrufs steht – dann wurde am PC
+    geantwortet. Der Aufruf selbst steht evtl. schon drin, deshalb beginnt die Suche etwas weiter vorn."""
+    ids, results, rest, pos = [], set(), b"", None
+    while True:
+        try:
+            with open(path, "rb") as fh:
+                size = fh.seek(0, os.SEEK_END)
+                if pos is None:
+                    pos = max(0, size - 4 * 1024 * 1024)
+                fh.seek(pos)
+                rest += fh.read()
+                pos = fh.tell()
+        except OSError:
+            pass
+        *full, rest = rest.split(b"\n")
+        for raw in full:
+            if b"tool_use" not in raw and b"tool_result" not in raw:
+                continue
+            try:
+                content = json.loads(raw)["message"]["content"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            for part in content if isinstance(content, list) else []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "tool_use" and part.get("name") == tool and part.get("input") == ti:
+                    ids.append(part.get("id"))
+                elif part.get("type") == "tool_result":
+                    results.add(part.get("tool_use_id"))
+        # derselbe Aufruf kann schon früher einmal gelaufen sein: maßgeblich ist der letzte
+        if ids and ids[-1] in results:
+            return done()
+        time.sleep(poll_s)
+
+
 def permission(data: dict, out) -> None:
     """PermissionRequest: am Handy fragen und die Entscheidung im Format von Claude Code ausgeben."""
     tool = str(data.get("tool_name") or "")
@@ -101,6 +145,8 @@ def permission(data: dict, out) -> None:
     cwd = str(data.get("cwd") or "").rstrip("/\\")
     req = {"session": str(data.get("session_id") or ""), "project": os.path.basename(cwd) if cwd else ""}
     question, labels = "", []
+    if tool == "ExitPlanMode" and not (isinstance(ti.get("plan"), str) and ti["plan"].strip()):
+        return          # ohne sichtbaren Plan nicht am Handy genehmigen
     if tool == "AskUserQuestion":
         # Als Knöpfe geht nur eine einzelne Frage mit genau einer Antwort; alles andere bleibt am PC
         qs = ti.get("questions")
@@ -122,7 +168,23 @@ def permission(data: dict, out) -> None:
         req["win"] = window_target()
     except Exception:  # noqa: BLE001
         pass
-    answer = post("/hook/permission", req, 7250)
+    if isinstance(ti.get("command"), str):
+        req["command"] = ti["command"][:2000]
+    # Nur mit einer Bridge auf diesem PC reden, auch wenn DESK_COMPANION_URL (z. B. aus einem Projekt) woanders hinzeigt
+    if urllib.parse.urlsplit(bridge_url()).hostname not in ("127.0.0.1", "localhost", "::1"):
+        return
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "approval_secret.txt"), encoding="ascii") as fh:
+        key = fh.read().strip().encode("ascii")
+    if len(key) < 32:
+        return
+    req["nonce"] = secrets.token_hex(16)
+    if data.get("transcript_path"):
+        threading.Thread(target=watch_transcript, daemon=True,
+                         args=(str(data["transcript_path"]), tool, ti, lambda: os._exit(0))).start()
+    answer = post("/hook/permission", req, 1850)
+    signed = f"{req['nonce']}|{answer.get('do')}|{answer.get('n')}".encode("utf-8")
+    if not hmac.compare_digest(hmac.new(key, signed, hashlib.sha256).hexdigest(), str(answer.get("sig"))):
+        return          # keine Entscheidung oder nicht von unserer Bridge
     decision = None
     if answer.get("do") == "allow":
         decision = {"behavior": "allow"}
@@ -137,9 +199,12 @@ def permission(data: dict, out) -> None:
         out.flush()
 
 
+def bridge_url() -> str:
+    return os.environ.get("DESK_COMPANION_URL", "http://127.0.0.1:8080").rstrip("/")
+
+
 def post(path: str, body: dict, timeout: float) -> dict:
-    base = os.environ.get("DESK_COMPANION_URL", "http://127.0.0.1:8080").rstrip("/")
-    req = urllib.request.Request(base + path, data=json.dumps(body).encode("utf-8"),
+    req = urllib.request.Request(bridge_url() + path, data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     # Kein Proxy für localhost – sonst hängt der Hook an Firmen-Proxys
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

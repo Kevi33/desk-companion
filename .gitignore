@@ -24,3 +24,4 @@ Thumbs.db
 .claude/
 bridge/handy_einrichtung.json
 bridge/plugin_token.txt
+bridge/approval_secret.txt

@@ -36,8 +36,8 @@ EVENTS = {
     "PermissionRequest": None,
 }
 # Sekunden, die Claude Code auf den Hook wartet. PermissionRequest wartet auf den Tipp am Handy; der Dialog am PC
-# steht dabei gleichzeitig offen. Etwas mehr als das Maximum von alerts.max_age_min (120 min).
-TIMEOUTS = {"PermissionRequest": 7260}
+# steht dabei gleichzeitig offen. Etwas mehr als approvals.MAX_WAIT_S (30 min).
+TIMEOUTS = {"PermissionRequest": 1860}
 
 
 def hook_command() -> str:

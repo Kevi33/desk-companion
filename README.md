@@ -347,6 +347,7 @@ the PC.
 * The pop-up ignores taps for the first 0.7 s so that nothing is approved by accident.
 * **Security:** request and answer only travel over the USB connection (adb), never over HTTP – not in LAN mode either.
   The content is neither stored nor logged.
+* After 30 minutes without an answer the pop-up disappears; the dialog on the PC keeps waiting.
 * Turn it off in the web UI (“Genehmigen per Pop-up am Handy”) or with `alerts.approve`. After updating the bridge, run
   `install_hooks.py` once so that the `PermissionRequest` hook is registered.
 

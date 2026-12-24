@@ -2,24 +2,37 @@
 
 Ablauf: Claude Code ruft beim Ereignis ``PermissionRequest`` den Hook ``claude_hook.py`` auf. Der schickt die Anfrage
 an ``POST /hook/permission`` und wartet auf die Antwort. Der normale Dialog am PC steht gleichzeitig offen – wer
-zuerst antwortet, entscheidet. Wird am PC geantwortet, beendet Claude Code den Hook; die Verbindung reißt ab und das
-Pop-up verschwindet.
+zuerst antwortet, entscheidet.
+
+Antwort am PC erkennen: Claude Code beendet den wartenden Hook dann nicht (geprüft mit 2.1.317). Deshalb
+
+* liest der Hook das Sitzungsprotokoll mit und endet, sobald dort das Ergebnis der Anfrage steht (abgelehnt, fertig
+  oder abgebrochen) – die Verbindung reißt ab, ``gone()`` wird wahr;
+* schaut die Bridge, ob Claude den angefragten Befehl gerade gestartet hat (erlaubt, läuft noch) oder beendet ist.
 
 Sicherheit: Die Anfrage (mit dem Befehl) geht nur über den adb-Push-Kanal ans Handy, und nur von dort zählt eine
 Antwort. Über HTTP ginge beides nicht: Dort könnte jedes Programm am PC (oder im LAN-Modus jedes Gerät im Netz) sich
-selbst etwas genehmigen. Der Inhalt bleibt im Speicher und steht nie im Log.
+selbst etwas genehmigen. Der Inhalt bleibt im Speicher und steht nie im Log. Die Antwort an den Hook ist mit
+``approval_secret.txt`` signiert, damit sie wirklich von dieser Bridge stammt. Grenze: Programme, die ohnehin mit
+vollen Rechten des Nutzers laufen, könnten die Datei lesen oder per adb selbst aufs Handy tippen.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import os
 import secrets
 import threading
 import time
 import unicodedata
 
+import psutil
+
 log = logging.getLogger("companion.approvals")
 
 MAX_PENDING = 8
+MAX_WAIT_S = 30 * 60            # danach verschwindet das Pop-up; der Dialog am PC bleibt offen
 MAX_DETAIL = 4000
 MAX_OPTIONS = 4
 KINDS = ("permission", "plan", "choice")
@@ -35,8 +48,74 @@ def clean(s, limit: int) -> str:
                    for ch in s)
 
 
+def load_secret(path: str) -> bytes:
+    """Gemeinsamer Schlüssel von Bridge und Hook (einmal erzeugt, liegt neben claude_hook.py)."""
+    try:
+        with open(path, encoding="ascii") as fh:
+            key = fh.read().strip()
+        if len(key) >= 32:
+            return key.encode("ascii")
+    except (OSError, UnicodeDecodeError):
+        pass
+    key = secrets.token_hex(32)
+    try:
+        with open(path, "w", encoding="ascii") as fh:
+            fh.write(key)
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        log.warning("approval_secret.txt nicht schreibbar: %s", exc)
+    return key.encode("ascii")
+
+
+def sign(key: bytes, nonce: str, do, n) -> str:
+    return hmac.new(key, f"{nonce}|{do}|{n}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _squash(s: str) -> str:
+    """Nur Buchstaben und Ziffern – so stört die Quotierung der Shell beim Vergleich nicht."""
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+class ClaudeWatch:
+    """Beobachtet den Claude-Prozess hinter einer Anfrage: beendet, oder läuft der angefragte Befehl schon?"""
+
+    def __init__(self, win, command: str):
+        self.proc, self.since = None, time.time()
+        self.command = _squash(command)[:300]
+        for entry in (win.get("chain") if isinstance(win, dict) else None) or []:
+            try:
+                pid, name = int(entry[0]), str(entry[1]).lower()
+            except (TypeError, ValueError, IndexError):
+                continue
+            if name.startswith(("claude", "node")):
+                try:
+                    self.proc = psutil.Process(pid)
+                except psutil.Error:
+                    pass
+                break
+
+    def done(self) -> bool:
+        if self.proc is None:
+            return False
+        try:
+            if not self.proc.is_running():
+                return True
+            if len(self.command) < 3:
+                return False
+            for child in self.proc.children():
+                try:
+                    if child.create_time() >= self.since and self.command in _squash(" ".join(child.cmdline())):
+                        return True
+                except psutil.Error:
+                    continue
+        except psutil.Error:
+            pass
+        return False
+
+
 class Approvals:
-    def __init__(self, config, on_new=None):
+    def __init__(self, config, on_new=None, secret: bytes = b""):
+        self.secret = secret
         self.config = config
         self.on_new = on_new          # (session) -> None, z. B. Glocke
         self.rev = 1
@@ -69,7 +148,8 @@ class Approvals:
             "win": data.get("win"),
             "answer": None,
         }
-        until = time.monotonic() + int(self.config.section("alerts").get("max_age_min", 10)) * 60
+        watch = ClaudeWatch(data.get("win"), data["command"] if isinstance(data.get("command"), str) else "")
+        until, next_look = time.monotonic() + MAX_WAIT_S, time.monotonic() + 1
         with self._cond:
             if len(self._items) >= MAX_PENDING:
                 return none
@@ -87,16 +167,22 @@ class Approvals:
                     if item["answer"] is not None:
                         why = "am Handy: " + item["answer"]["do"]
                         break
-                if gone():
+                look = time.monotonic() >= next_look
+                if gone() or (look and watch.done()):
                     why = "am PC beantwortet"
                     break
+                if look:
+                    next_look = time.monotonic() + 1
         finally:
             with self._cond:
                 self._items.remove(item)
                 self.rev += 1
         log.info("Genehmigung erledigt, %s (%s)", why, item["title"])
         ans = item["answer"]
-        return ans if ans and ans["do"] in ("allow", "deny") else none
+        if not ans or ans["do"] not in ("allow", "deny"):
+            return none
+        nonce = data["nonce"] if isinstance(data.get("nonce"), str) else ""
+        return dict(ans, sig=sign(self.secret, nonce, ans["do"], ans.get("n")))
 
     def pending(self, session: str) -> bool:
         with self._cond:
