@@ -994,6 +994,114 @@ class StorageWatchTests(unittest.TestCase):
                 adb_link.time.monotonic = orig
 
 
+class AdbLinkRecoveryTests(unittest.TestCase):
+    """adb hängt zeitweise: Die Verbindung muss das überstehen und sich selbst wieder einrichten."""
+
+    def setUp(self):
+        from companion import adb_link
+        self.mod = adb_link
+        self.dir = tempfile.TemporaryDirectory()
+        self.link = adb_link.AdbLink(ConfigStore(os.path.join(self.dir.name, "c.json")), None)
+        self.link.adb = "adb"
+        self.calls = []
+        self.devices = (0, "List of devices attached\nPHONE\tdevice")
+        self.forward_ok = True
+        self.forwards = set()
+        self.clock = 1000.0
+        self.pushers = []
+        test = self
+
+        class FakePush:
+            def __init__(self, link, serial, local_port):
+                self.serial, self.local_port = serial, local_port
+                self.active, self.connected, self.frames_sent = True, True, 0
+                self.down_since = 0.0
+                test.pushers.append(self)
+
+            def start(self):
+                pass
+
+        def run(*args, timeout=8.0):
+            self.calls.append(args)
+            if args == ("devices",):
+                return self.devices
+            if "reverse" in args:
+                return 1, "error: closed"
+            if args == ("forward", "--list"):
+                return 0, "\n".join(sorted(self.forwards))
+            if args[:2] == ("forward", "--remove"):
+                return 0, ""
+            if "forward" in args:
+                if not self.forward_ok:
+                    return -2, "Zeitüberschreitung"
+                self.forwards.add(f"PHONE {args[-2]} {args[-1]}")
+                return 0, ""
+            return 0, ""
+
+        self.link._run = run
+        self.link._root_setup = lambda serial: None
+        for name, value in (("PushClient", FakePush),):
+            orig = getattr(adb_link, name)
+            setattr(adb_link, name, value)
+            self.addCleanup(setattr, adb_link, name, orig)
+        orig_mono = adb_link.time.monotonic
+        adb_link.time.monotonic = lambda: self.clock
+        self.addCleanup(setattr, adb_link.time, "monotonic", orig_mono)
+        self.addCleanup(self.dir.cleanup)
+        logger = adb_link.log
+        logger.disabled, was = True, logger.disabled
+        self.addCleanup(setattr, logger, "disabled", was)
+
+    def _wakes(self):
+        return sum(1 for c in self.calls if any("am broadcast" in a for a in c))
+
+    def test_haengendes_adb_trennt_das_handy_nicht(self):
+        self.link._scan()
+        pusher = self.pushers[0]
+        for answer in ((-2, "Zeitüberschreitung"), (1, "error: protocol fault"), (-1, "kaputt")):
+            self.devices = answer
+            self.link._scan()
+            self.assertIn("PHONE", self.link.devices)
+            self.assertTrue(pusher.active)
+        # Meldet adb das Gerät wirklich ab, wird getrennt
+        self.devices = (0, "List of devices attached")
+        self.link._scan()
+        self.assertEqual(self.link.devices, {})
+        self.assertFalse(pusher.active)
+
+    def test_gescheiterte_einrichtung_wird_wiederholt(self):
+        self.forward_ok = False
+        self.link._scan()
+        self.assertEqual(self.link.devices["PHONE"]["mode"], "fehler")
+        self.forward_ok = True
+        self.link._scan()     # noch in der Wartezeit
+        self.assertEqual(self.link.devices["PHONE"]["mode"], "fehler")
+        wakes = self._wakes()
+        self.clock += self.link.RELINK_S + 1
+        self.link._scan()
+        self.assertEqual(self.link.devices["PHONE"]["mode"], "forward")
+        self.assertEqual(len(self.pushers), 1)
+        self.assertEqual(self._wakes(), wakes + 1)     # Display wieder wecken
+
+    def test_verlorene_weiterleitung_wird_erneuert(self):
+        self.link._scan()
+        pusher = self.pushers[0]
+        entry = next(iter(self.forwards))
+        self.forwards.clear()
+        pusher.connected, pusher.down_since = False, self.clock
+        self.link._scan()     # kurzer Aussetzer: noch nichts tun
+        self.assertEqual(self.forwards, set())
+        self.clock += self.link.RELINK_S + 1
+        self.link._scan()
+        self.assertEqual(self.forwards, {entry})
+        self.assertEqual(len(self.pushers), 1)         # derselbe Push-Client läuft weiter
+        # Weiterleitung vorhanden, nur die App antwortet nicht: nichts neu setzen
+        self.calls.clear()
+        self.clock += self.link.RELINK_S + 1
+        self.link._scan()
+        self.assertFalse([c for c in self.calls if c[:3] == ("-s", "PHONE", "forward")])
+
+
 class MusicMicTests(unittest.TestCase):
     """„Musik ins Mikro“: nur das eigene YouTube-Music-Fenster (bzw. der Browser) wird abgegriffen."""
 

@@ -74,6 +74,7 @@ class PushClient(threading.Thread):
         self.local_port = local_port
         self.active = True
         self.connected = False
+        self.down_since = time.monotonic()   # seit wann keine Verbindung steht
         self.frames_sent = 0
         self.last_rx = 0.0
 
@@ -85,6 +86,7 @@ class PushClient(threading.Thread):
                 log.debug("Push %s: %s", self.serial, exc)
             if self.connected:
                 log.info("Push-Verbindung zu %s getrennt", self.serial)
+                self.down_since = time.monotonic()
             self.connected = False
             time.sleep(1.0)
 
@@ -173,6 +175,7 @@ def data_read_only(mount_output: str) -> bool | None:
 
 class AdbLink(threading.Thread):
     SCAN_S = 3.0
+    RELINK_S = 15.0             # so lange ohne Verbindung, dann reverse/forward neu einrichten
     RO_CHECK_S = 300.0          # alle 5 min prüfen, ob /data schreibgeschützt ist
     RO_FIRST_CHECK_S = 90.0     # erste Prüfung erst nach dem Hochfahren
     RO_REBOOT_GAP_S = 1800.0    # höchstens ein automatischer Neustart pro 30 min und Gerät
@@ -188,6 +191,7 @@ class AdbLink(threading.Thread):
         self.other_states: dict[str, str] = {}
         self.pushers: dict[str, PushClient] = {}
         self.error = ""
+        self._list_failed = False                  # letzte Geräteabfrage gescheitert (nur fürs Protokoll)
         self._ro_next: dict[str, float] = {}       # Serial -> nächste Speicherprüfung (monotonic)
         self._rebooted_at: dict[str, float] = {}   # Serial -> letzter automatischer Neustart (monotonic)
         self.auto_reboots = 0
@@ -205,11 +209,12 @@ class AdbLink(threading.Thread):
         except OSError as exc:
             return -1, str(exc)
 
-    def _list(self) -> dict[str, str]:
+    def _list(self) -> dict[str, str] | None:
+        """Geräteliste von adb. None = adb hat nicht geantwortet (sagt nichts über die Geräte aus)."""
         rc, out = self._run("devices", timeout=10)
         if rc != 0:
             self.error = out[-200:]
-            return {}
+            return None
         found = {}
         for line in out.splitlines()[1:]:
             parts = line.split()
@@ -241,17 +246,31 @@ class AdbLink(threading.Thread):
                 self._stop.wait(10)
                 continue
             warned = False
-            listed = self._list()
-            online = {s for s, st in listed.items() if st == "device"}
-            self.other_states = {s: st for s, st in listed.items() if st != "device"}
-            for serial in online - set(self.devices):
-                self._attach(serial)
-            for serial in set(self.devices) - online:
-                self._detach(serial)
-            if cfg.get("auto_reboot_ro", True):
-                for serial in list(self.devices):
-                    self._check_storage(serial)
+            self._scan()
             self._stop.wait(self.SCAN_S)
+
+    def _scan(self) -> None:
+        """Eine Runde: Geräteliste abgleichen, Verbindungen pflegen, Speicher prüfen."""
+        listed = self._list()
+        if listed is None:
+            # adb hängt zeitweise (z. B. wenn ein Emulator startet). Das heißt nicht, dass das Handy ab ist:
+            # Verbindungen stehen lassen, ein echter Abriss fällt dem PushClient selbst auf.
+            if not self._list_failed:
+                log.warning("adb antwortet nicht (%s) – bestehende Verbindungen bleiben", self.error)
+            self._list_failed = True
+            return
+        self._list_failed = False
+        online = {s for s, st in listed.items() if st == "device"}
+        self.other_states = {s: st for s, st in listed.items() if st != "device"}
+        for serial in online - set(self.devices):
+            self._attach(serial)
+        for serial in set(self.devices) - online:
+            self._detach(serial)
+        for serial in list(self.devices):
+            self._check_link(serial)
+        if self.config.section("adb").get("auto_reboot_ro", True):
+            for serial in list(self.devices):
+                self._check_storage(serial)
 
     def stop(self) -> None:
         self._stop.set()
@@ -259,12 +278,24 @@ class AdbLink(threading.Thread):
 
     def _attach(self, serial: str) -> None:
         cfg = self.config.section("adb")
-        port = self.config.section("server").get("port", 8080)
         info = {"serial": serial, "since": time.time(), "mode": "?", "root": None, "model": ""}
         rc, out = self._run("-s", serial, "shell", "getprop ro.product.model; getprop ro.build.version.release")
         if rc == 0:
             lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
             info["model"] = " · Android ".join(lines[:2])
+        self._link(serial, info)
+        with self._lock:
+            self.devices[serial] = info
+        if cfg.get("root_chmod", True):
+            threading.Thread(target=self._root_setup, args=(serial,), daemon=True).start()
+        if cfg.get("wake_on_attach", True):
+            self.broadcast(serial, "wake")
+
+    def _link(self, serial: str, info: dict) -> None:
+        """Weg zum Handy einrichten: adb reverse, sonst adb forward mit Push. Ergebnis in info["mode"]."""
+        cfg = self.config.section("adb")
+        port = self.config.section("server").get("port", 8080)
+        info["linked_at"] = time.monotonic()
         link_mode = cfg.get("mode", "auto")
         if link_mode == "forward":
             rc, out = 1, "per Konfiguration übersprungen (adb.mode = forward)"
@@ -294,12 +325,39 @@ class AdbLink(threading.Thread):
                 pusher.start()
             else:
                 info["mode"] = "fehler"
-                log.error("Gerät %s: weder adb reverse noch adb forward möglich: %s", serial, out2)
-        with self._lock:
-            self.devices[serial] = info
-        if cfg.get("root_chmod", True):
-            threading.Thread(target=self._root_setup, args=(serial,), daemon=True).start()
-        if cfg.get("wake_on_attach", True):
+                log.error("Gerät %s: weder adb reverse noch adb forward möglich: %s – neuer Versuch in %.0f s",
+                          serial, out2, self.RELINK_S)
+
+    def _check_link(self, serial: str) -> None:
+        """Gescheiterte Einrichtung wiederholen, verlorene Weiterleitung erneuern.
+
+        Beides kommt vor, wenn adb kurz hängt oder das Handy schneller wieder da ist, als wir abfragen –
+        ohne das hier bliebe das Display dunkel, bis jemand neu ansteckt."""
+        info = self.devices[serial]
+        now = time.monotonic()
+        if now - info["linked_at"] < self.RELINK_S:
+            return
+        if info["mode"] == "fehler":
+            self._link(serial, info)
+            if info["mode"] == "fehler":
+                return
+        elif info["mode"] == "forward":
+            pusher = self.pushers.get(serial)
+            if pusher is None or pusher.connected or now - pusher.down_since < self.RELINK_S:
+                return
+            info["linked_at"] = now
+            local, dev = f"tcp:{info['local_port']}", f"tcp:{self.config.section('adb').get('device_port', 8090)}"
+            rc, out = self._run("forward", "--list", timeout=5)
+            if rc != 0 or [serial, local, dev] in [ln.split() for ln in out.splitlines()]:
+                return   # adb hängt, oder die Weiterleitung steht und nur die App antwortet nicht
+            rc, out = self._run("-s", serial, "forward", local, dev)
+            if rc != 0:
+                log.warning("Gerät %s: Weiterleitung verloren, Erneuern gescheitert: %s", serial, out)
+                return
+            log.info("Gerät %s: Weiterleitung war verloren und ist erneuert", serial)
+        else:
+            return
+        if self.config.section("adb").get("wake_on_attach", True):
             self.broadcast(serial, "wake")
 
     def _check_storage(self, serial: str) -> None:
