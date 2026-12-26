@@ -342,6 +342,8 @@ einzelnen Frage zeigt ihre Antworten als Knöpfe; mehrere Fragen auf einmal oder
 * **Sicherheit:** Anfrage und Antwort laufen nur über die USB-Verbindung (adb), nie über HTTP – auch nicht im LAN-Modus.
   Der Inhalt wird nicht gespeichert und nicht ins Log geschrieben.
 * Nach 30 Minuten ohne Antwort verschwindet das Pop-up; der Dialog am PC wartet weiter.
+* Der Ton hat einen eigenen Schalter („Ton beim Genehmigungs-Pop-up“, `alerts.approve_chime`) und kommt auch, wenn die
+  Alarmglocke aus ist. Nachts bleibt er mit der Nachtruhe stumm.
 * Abschalten: Web-UI „Genehmigen per Pop-up am Handy“ bzw. `alerts.approve`. Nach einem Update der Bridge einmal
   `install_hooks.py` ausführen, damit der Hook `PermissionRequest` eingetragen ist.
 
@@ -606,7 +608,7 @@ Wird beim ersten Start angelegt, vom Web-UI geschrieben und bei Handänderungen 
 | `animation` | `idle` (matrix/kugel/formen/wechsel), `cycle_min`, `speed`, `cols`, `rows`, `dot_size`, `diagonal`, `density`, `fps` (30/45/60), `morph_ms` |
 | `led` | `enabled`, `max_brightness` (0–255), `active_mode` (progress/load/accent/off), `idle_mode` (palette/accent/off), `alert_blink` |
 | `night` | `enabled`, `start`, `end`, `led_off`, `display_brightness`, `mute` |
-| `alerts` | `approve` (Genehmigen am Handy), `tap` (focus/dismiss), `max_age_min`, `apps` (Windows-Mitteilungen), `apps_title`, `apps_chime`, `apps_ignore` |
+| `alerts` | `approve` (Genehmigen am Handy), `approve_chime` (Ton dazu), `tap` (focus/dismiss), `max_age_min`, `apps` (Windows-Mitteilungen), `apps_title`, `apps_chime`, `apps_ignore` |
 | `display` | `brightness`, `clock` (24h/12h/off), `orientation` (auto/quer/hoch), `pace_marker`, `sleep_timeout_s`, `link_timeout_s`, `boot_grace_s` |
 | `metrics` | `cpu`, `gpu`, `ram`, `net`, `tasks`, `claude` |
 | `idle` | `mode` (auto/active/idle), `cpu_threshold`, `gpu_threshold`, `net_threshold_mbs`, `idle_after_s`, `active_after_s` |

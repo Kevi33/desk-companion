@@ -159,8 +159,8 @@ def main() -> int:
     app.hooks.on_alert = lambda alert: app.state.ring("alert")
     app.apps.on_alert = lambda alert: app.state.ring("alert")
 
-    # Genehmigungs-Pop-up am Handy: läutet wie ein Alarm, aber nicht doppelt zur selben Rückfrage
-    app.approvals = Approvals(config, lambda session: None if app.hooks.just_raised(session) else app.state.ring("alert"),
+    # Genehmigungs-Pop-up am Handy
+    app.approvals = Approvals(config, app.state.ring_ask,
                               load_secret(os.path.join(HERE, "approval_secret.txt")))
     app.hooks.approvals = app.approvals
     app.state.approvals = app.approvals

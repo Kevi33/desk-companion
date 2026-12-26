@@ -587,6 +587,19 @@ class ApprovalTests(unittest.TestCase):
         self.srv.server_close()
         self.tmp.cleanup()
 
+    def test_ton_haengt_nicht_an_der_alarmglocke(self):
+        self.store.update({"claude": {"alert_chime": False}})
+        self.state.ring_ask("s1")
+        self.assertEqual((self.state.chime["seq"], self.state.chime["kind"]), (1, "ask"))
+        self.hooks.just_raised = lambda session: True     # Glocke ist aus, hat also nicht geläutet
+        self.state.ring_ask("s1")
+        self.assertEqual(self.state.chime["seq"], 2)
+        self.store.update({"claude": {"alert_chime": True}})
+        self.state.ring_ask("s1")                         # nicht doppelt
+        self.store.update({"claude": {"alert_chime": False}, "alerts": {"approve_chime": False}})
+        self.state.ring_ask("s1")
+        self.assertEqual(self.state.chime["seq"], 2)
+
     def hook(self, tool, tool_input, **env):
         import subprocess
         p = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "claude_hook.py")],

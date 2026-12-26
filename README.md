@@ -348,6 +348,7 @@ the PC. The pop-up takes on the colours of the selected palette.
 * **Security:** request and answer only travel over the USB connection (adb), never over HTTP – not in LAN mode either.
   The content is neither stored nor logged.
 * After 30 minutes without an answer the pop-up disappears; the dialog on the PC keeps waiting.
+* The chime has its own switch (`alerts.approve_chime`) and also plays when the alert bell is off.
 * Turn it off in the web UI (“Genehmigen per Pop-up am Handy”) or with `alerts.approve`. After updating the bridge, run
   `install_hooks.py` once so that the `PermissionRequest` hook is registered.
 
@@ -608,7 +609,7 @@ Created on first start, written by the web UI and reloaded automatically when ed
 | `animation` | `idle` (matrix/kugel/formen/wechsel), `cycle_min`, `speed`, `cols`, `rows`, `dot_size`, `diagonal`, `density`, `fps` (30/45/60), `morph_ms` |
 | `led` | `enabled`, `max_brightness` (0–255), `active_mode` (progress/load/accent/off), `idle_mode` (palette/accent/off), `alert_blink` |
 | `night` | `enabled`, `start`, `end`, `led_off`, `display_brightness`, `mute` |
-| `alerts` | `approve` (approve on the phone), `tap` (focus/dismiss), `max_age_min`, `apps` (Windows notifications), `apps_title`, `apps_chime`, `apps_ignore` |
+| `alerts` | `approve` (approve on the phone), `approve_chime` (its chime), `tap` (focus/dismiss), `max_age_min`, `apps` (Windows notifications), `apps_title`, `apps_chime`, `apps_ignore` |
 | `display` | `brightness`, `clock` (24h/12h/off), `orientation` (auto/quer/hoch), `pace_marker`, `sleep_timeout_s`, `link_timeout_s`, `boot_grace_s` |
 | `metrics` | `cpu`, `gpu`, `ram`, `net`, `tasks`, `claude` |
 | `idle` | `mode` (auto/active/idle), `cpu_threshold`, `gpu_threshold`, `net_threshold_mbs`, `idle_after_s`, `active_after_s` |

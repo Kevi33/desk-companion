@@ -112,6 +112,15 @@ class BridgeState:
         with self._lock:
             self.chime = {"seq": self.chime["seq"] + 1, "kind": kind, "at": time.time()}
 
+    def ring_ask(self, session: str) -> None:
+        """Ton zum Genehmigungs-Pop-up. Eigener Schalter und eigene Art („ask“), damit er auch bei ausgeschalteter
+        Alarmglocke kommt; hat die Glocke zur selben Rückfrage eben schon geläutet, bleibt er weg."""
+        if not self.config.section("alerts").get("approve_chime", True):
+            return
+        if self.config.section("claude").get("alert_chime", True) and self.hooks.just_raised(session):
+            return
+        self.ring("ask")
+
     def command(self, name: str) -> dict:
         if name not in COMMANDS:
             raise ValueError(f"unbekannter Befehl {name!r}")

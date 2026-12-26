@@ -92,6 +92,7 @@ STATIC_ITEMS: list[dict] = [
 
     _g("Töne", "Lautstärke und wann es piept"),
     _n("claude.volume", "Lautstärke", 0, 100, 5, "pct100"),
+    _b("alerts.approve_chime", "Ton bei Genehmigung"),
     _b("claude.alert_chime", "Ton bei Alarm"),
     _b("claude.reset_chime", "Ton beim Limit-Reset"),
     _b("alerts.task_chime", "Ton, wenn ein Task fertig ist"),
