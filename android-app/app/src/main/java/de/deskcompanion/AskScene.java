@@ -1,8 +1,10 @@
 package de.deskcompanion;
 
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 
@@ -14,6 +16,8 @@ import java.util.List;
  * antwortet. Rückfragen zeigen ihre Antworten als Knöpfe. „Am PC“ schließt das Pop-up und holt Claude nach vorn.
  * Liegt über allem. Kurz nach dem Erscheinen nimmt es noch keinen Tipp an, damit ein Finger, der gerade unterwegs
  * war, nichts genehmigt. Langer Text lässt sich ziehen.
+ * Farben kommen aus der gewählten Palette: Rahmen und Punkt-Ring laufen von der zweiten Farbe zur Akzentfarbe,
+ * „Genehmigen“ trägt die Akzentfarbe. „Ablehnen“ bleibt in jeder Palette dunkel mit roter Schrift.
  */
 final class AskScene {
     interface Sender {
@@ -25,7 +29,10 @@ final class AskScene {
     private static final long RESEND_MS = 3000;   // kam die Antwort nicht an, erscheint das Pop-up wieder
     private static final long LATE_MS = 60000;    // Antwort wartet auf das Wiederverbinden
     private static final int LATER = 0, DENY = 1, ALLOW = 2, OPTION = 10;
-    private static final int GREEN = 0xFF2F8F57, RED = 0xFF8E3B34, WARN = 0xFFE0A030;
+    private static final int NONE = 0, CHECK = 1, CROSS = 2;
+    private static final int RED = 0xFFFF6B5E;
+    private static final float ENTER_MS = 240f;
+    private static final int RING = 16;
 
     private final Sender sender;
     private Frame.Ask ask;
@@ -36,7 +43,7 @@ final class AskScene {
     private boolean dragging;
     private int pressed = -1;
     private List<String> lines;
-    private float linesW;
+    private float linesW, bodySize = 16f;
 
     private final RectF card = new RectF(), box = new RectF();
     private final RectF laterR = new RectF(), denyR = new RectF(), allowR = new RectF();
@@ -47,7 +54,11 @@ final class AskScene {
     private final Paint small = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF tmp = new RectF();
     private Config cfg = new Config();
+    private int second = cfg.accent, surface, onAccent;
+    private float edgeL = -1f, edgeR, edgeT, edgeB;
 
     AskScene(Sender sender) {
         this.sender = sender;
@@ -59,10 +70,26 @@ final class AskScene {
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
+        edge.setStyle(Paint.Style.STROKE);
+        setConfig(cfg);
     }
 
     void setConfig(Config c) {
         cfg = c;
+        // Zweite Farbe: die Palettenfarbe, die sich am stärksten von der Akzentfarbe abhebt und nicht zu dunkel ist
+        second = c.accent;
+        int best = 60;
+        for (int d : c.dots) {
+            int diff = Math.abs((d >> 16 & 0xFF) - (c.accent >> 16 & 0xFF)) + Math.abs((d >> 8 & 0xFF) - (c.accent >> 8 & 0xFF))
+                    + Math.abs((d & 0xFF) - (c.accent & 0xFF));
+            if (diff > best && Colors.luma(d) > 0.3f) {
+                best = diff;
+                second = d;
+            }
+        }
+        surface = Colors.lerp(0xFF0E0F11, c.accent, 0.07f);
+        onAccent = Colors.luma(c.accent) > 0.5f ? 0xFF101010 : 0xFFFFFFFF;
+        edgeL = -1f;
     }
 
     void setSize(float w, float h) {
@@ -143,90 +170,118 @@ final class AskScene {
     // --------------------------------------------------------------- Zeichnen
     void draw(Canvas c) {
         if (!active()) return;
-        float in = Math.min(1f, (SystemClock.uptimeMillis() - shownAt) / 180f);
-        boolean land = W >= H, ready = !guarded();
-        fill.setColor(Colors.alpha(Colors.BLACK, 0.72f * in));
+        long age = SystemClock.uptimeMillis() - shownAt;
+        float in = Math.min(1f, age / ENTER_MS), ease = 1f - (1f - in) * (1f - in) * (1f - in);
+        fill.setColor(Colors.alpha(Colors.BLACK, 0.8f * ease));
         c.drawRect(0, 0, W, H, fill);
+        c.save();
+        if (in < 1f) {       // Karte federt kurz von unten herein
+            c.translate(0f, 36f * (1f - ease));
+            c.scale(0.94f + 0.06f * ease, 0.94f + 0.06f * ease, W / 2f, H / 2f);
+        }
+        drawCard(c, age);
+        c.restore();
+    }
 
+    private void drawCard(Canvas c, long age) {
+        boolean land = W >= H;
         // Karte: Höhe nach Inhalt, höchstens fast der ganze Schirm
-        float cw = Math.min(W - 24f, 760f), pad = 22f, lh = 23f, gap = 12f;
+        float cw = Math.min(W - 28f, 770f), pad = 22f, gap = 12f, tw = cw - 2 * pad - 34f;
         boolean prose = !"permission".equals(ask.kind);
         body.setTypeface(prose ? Typeface.SANS_SERIF : Typeface.MONOSPACE);
-        body.setTextSize(prose ? 18f : 16f);
-        float tw = cw - 2 * pad - 24f;
         if (lines == null || linesW != tw) {
+            bodySize = prose ? 21f : 20f;           // kurzer Text groß, langer kleiner
+            body.setTextSize(bodySize);
             lines = wrap(ask.detail, body, tw);
+            if (lines.size() > 4) {
+                bodySize = prose ? 18f : 16f;
+                body.setTextSize(bodySize);
+                lines = wrap(ask.detail, body, tw);
+            }
             linesW = tw;
         }
+        body.setTextSize(bodySize);
+        float lh = Math.round(bodySize * 1.42f);
         int cols = land ? 2 : 1, rows = ask.choice() ? (ask.options.length + cols - 1) / cols : 0;
-        float bh = ask.choice() ? 58f : 66f;
+        float bh = ask.choice() ? 60f : 68f;
         float buttons = ask.choice() ? rows * (bh + gap) + 46f : land ? bh : 2 * bh + gap;
-        float top = 62f + (ask.note.length() > 0 ? 24f : 0f) + (ask.cut ? 24f : 0f);
-        float want = lines.size() * lh + 22f;
-        float boxH = Math.max(lh + 22f, Math.min(want, H - 24f - top - buttons - pad - 16f));
+        float top = pad + 54f + 16f + (ask.cut ? 24f : 0f);
+        float want = lines.size() * lh + 26f;
+        float boxH = Math.max(lh + 26f, Math.min(want, H - 28f - top - buttons - pad - 16f));
         float ch = top + boxH + 16f + buttons + pad;
         card.set((W - cw) / 2f, (H - ch) / 2f, (W + cw) / 2f, (H + ch) / 2f);
-        fill.setColor(0xFF17181B);
-        c.drawRoundRect(card, 22f, 22f, fill);
-        line.setStrokeWidth(2.5f);
-        line.setColor(cfg.accent);
-        c.drawRoundRect(card, 22f, 22f, line);
+        drawFrame(c, age);
 
-        // Kopf: Titel links, Projekt (und Anzahl weiterer) rechts
-        float x = card.left + pad, y = card.top + 40f;
-        String right = ask.project + (ask.more > 0 ? (ask.project.length() > 0 ? " · " : "") + "+" + ask.more : "");
-        right = fit(right, small, (cw - 2 * pad) * 0.4f);
-        float rw = small.measureText(right);
-        small.setColor(cfg.accent);
-        c.drawText(right, card.right - pad - rw, y, small);
+        // Kopf: Punkt-Ring mit Symbol, Titel und Beschreibung, rechts das Projekt (und wie viele noch warten)
+        float x = card.left + pad, y = card.top + pad;
+        drawBadge(c, x + 27f, y + 27f, age);
+        String right = ask.project + (ask.more > 0 ? (ask.project.length() > 0 ? "  ·  " : "") + "+" + ask.more : "");
+        float chip = 0f;
+        small.setTextSize(16f);
+        float room = cw - 2 * pad - 70f - head.measureText(ask.title) - 12f - 26f;      // der Titel hat Vorrang
+        if (right.length() > 0 && room > 50f) {
+            right = fit(right, small, Math.min(room, (cw - 2 * pad) * 0.34f));
+            chip = small.measureText(right) + 26f;
+            tmp.set(card.right - pad - chip, y + 1f, card.right - pad, y + 31f);
+            fill.setColor(Colors.lerp(surface, cfg.accent, 0.16f));
+            c.drawRoundRect(tmp, 15f, 15f, fill);
+            small.setColor(Colors.lerp(cfg.accent, Colors.TEXT, 0.25f));
+            c.drawText(right, tmp.left + 13f, tmp.centerY() + 5.5f, small);
+        }
+        float hx = x + 70f, hw = card.right - pad - hx;
+        boolean note = ask.note.length() > 0;
         head.setColor(Colors.TEXT);
-        c.drawText(fit(ask.title, head, cw - 2 * pad - rw - 16f), x, y, head);
-        if (ask.note.length() > 0) {
-            y += 26f;
+        c.drawText(fit(ask.title, head, hw - chip - 12f), hx, y + (note ? 23f : 36f), head);
+        if (note) {
             small.setColor(Colors.DIM);
-            c.drawText(fit(ask.note, small, cw - 2 * pad), x, y, small);
+            c.drawText(fit(ask.note, small, hw), hx, y + 49f, small);
         }
         if (ask.cut) {
-            y += 24f;
-            small.setColor(WARN);
-            c.drawText(fit("Gekürzt – vollständig nur am PC zu sehen", small, cw - 2 * pad), x, y, small);
+            small.setColor(Colors.WARN);
+            c.drawText(fit("Gekürzt – vollständig nur am PC zu sehen", small, cw - 2 * pad), x, y + 54f + 24f, small);
         }
 
         // Inhalt
         box.set(x, card.top + top, card.right - pad, card.top + top + boxH);
-        fill.setColor(0xFF0B0C0E);
-        c.drawRoundRect(box, 12f, 12f, fill);
+        fill.setColor(0xFF050506);
+        c.drawRoundRect(box, 14f, 14f, fill);
         maxScroll = Math.max(0f, want - boxH);
         scroll = Math.min(scroll, maxScroll);
         c.save();
-        c.clipRect(box.left, box.top + 4f, box.right, box.bottom - 4f);
+        c.clipRect(box.left, box.top + 5f, box.right, box.bottom - 5f);
         body.setColor(Colors.TEXT);
-        int first = Math.max(0, (int) ((scroll - 11f) / lh)), last = Math.min(lines.size(), first + (int) (boxH / lh) + 3);
-        for (int i = first; i < last; i++) c.drawText(lines.get(i), box.left + 12f, box.top + 28f + i * lh - scroll, body);
+        float base = box.top + 13f + lh * 0.72f - scroll;
+        int first = Math.max(0, (int) ((scroll - 13f) / lh)), last = Math.min(lines.size(), first + (int) (boxH / lh) + 3);
+        for (int i = first; i < last; i++) c.drawText(lines.get(i), box.left + 16f, base + i * lh, body);
         c.restore();
         if (maxScroll > 0f) {
-            float bar = Math.max(24f, boxH * boxH / want), by = box.top + 4f + (boxH - 8f - bar) * scroll / maxScroll;
+            float bar = Math.max(24f, boxH * boxH / want), by = box.top + 6f + (boxH - 12f - bar) * scroll / maxScroll;
             line.setStrokeWidth(5f);
             line.setColor(cfg.accent);
-            c.drawLine(box.right - 7f, by + 3f, box.right - 7f, by + bar - 3f, line);
+            c.drawLine(box.right - 8f, by + 3f, box.right - 8f, by + bar - 3f, line);
         }
 
-        // Knöpfe
-        float by = box.bottom + 16f, bw = cw - 2 * pad, a = ready ? 1f : 0.35f;
+        // Knöpfe: bis zum Ende der Tippsperre blass
+        float by = box.bottom + 16f, bw = cw - 2 * pad;
+        float a = 0.35f + 0.65f * Math.max(0f, Math.min(1f, (age - GUARD_MS + 200f) / 200f));
+        int quiet = Colors.lerp(surface, Colors.TEXT, 0.10f);
         if (ask.choice()) {
             float ow = (bw - gap * (cols - 1)) / cols;
-            for (int i = 0; i < ask.options.length; i++) {
+            int n = ask.options.length;
+            for (int i = 0; i < n; i++) {
+                boolean wide = cols == 2 && i == n - 1 && n % 2 == 1;     // letzte einzelne Antwort über die ganze Breite
                 float ox = x + (i % cols) * (ow + gap), oy = by + (i / cols) * (bh + gap);
-                optR[i].set(ox, oy, ox + ow, oy + bh);
-                button(c, optR[i], ask.options[i], Colors.shade(cfg.accent, 0.42f), pressed == OPTION + i, a);
+                optR[i].set(ox, oy, wide ? x + bw : ox + ow, oy + bh);
+                int tone = n == 1 ? cfg.accent : Colors.lerp(second, cfg.accent, i / (float) (n - 1));
+                button(c, optR[i], ask.options[i], Colors.lerp(surface, tone, 0.24f), Colors.TEXT, tone, NONE, pressed == OPTION + i, a);
             }
             float ly = by + rows * (bh + gap);
             laterR.set(x, ly, x + bw, ly + 46f);
-            button(c, laterR, "Am PC antworten", Colors.TRACK, pressed == LATER, a);
+            button(c, laterR, "Am PC antworten", quiet, Colors.TEXT, 0, NONE, pressed == LATER, a);
             return;
         }
         if (land) {
-            float lw = bw * 0.22f, dw = bw * 0.32f;
+            float lw = bw * 0.21f, dw = bw * 0.31f;
             laterR.set(x, by, x + lw, by + bh);
             denyR.set(x + lw + gap, by, x + lw + gap + dw, by + bh);
             allowR.set(denyR.right + gap, by, x + bw, by + bh);
@@ -236,37 +291,104 @@ final class AskScene {
             laterR.set(x, y2, x + half, y2 + bh);
             denyR.set(x + half + gap, y2, x + bw, y2 + bh);
         }
-        button(c, laterR, "Am PC", Colors.TRACK, pressed == LATER, a);
-        button(c, denyR, "Ablehnen", RED, pressed == DENY, a);
-        button(c, allowR, "Genehmigen", GREEN, pressed == ALLOW, a);
-        // Haken links neben „Genehmigen“
-        float hx = allowR.centerX() - label.measureText("Genehmigen") / 2f - 26f, hy = allowR.centerY();
-        line.setStrokeWidth(4f);
-        line.setColor(Colors.alpha(Colors.TEXT, a));
-        c.drawLine(hx - 8f, hy, hx - 2f, hy + 7f, line);
-        c.drawLine(hx - 2f, hy + 7f, hx + 10f, hy - 8f, line);
+        button(c, laterR, "Am PC", quiet, Colors.TEXT, 0, NONE, pressed == LATER, a);
+        button(c, denyR, "Ablehnen", Colors.lerp(surface, RED, 0.16f), RED, Colors.alpha(RED, 0.55f), CROSS, pressed == DENY, a);
+        button(c, allowR, "Genehmigen", cfg.accent, onAccent, 0, CHECK, pressed == ALLOW, a);
     }
 
-    private void button(Canvas c, RectF r, String s, int bg, boolean down, float a) {
-        fill.setColor(Colors.alpha(down ? Colors.lerp(bg, Colors.TEXT, 0.3f) : bg, a));
-        c.drawRoundRect(r, 16f, 16f, fill);
-        label.setTextSize(19f);
-        label.setColor(Colors.alpha(Colors.TEXT, a));
-        float w = r.width() - 24f;
-        if (label.measureText(s) <= w) {
-            c.drawText(s, r.centerX(), r.centerY() + 7f, label);
+    /** Karte mit Farbverlauf-Rahmen und ruhig atmendem Schein. */
+    private void drawFrame(Canvas c, long age) {
+        if (edgeL != card.left || edgeR != card.right || edgeT != card.top || edgeB != card.bottom) {
+            edgeL = card.left;
+            edgeR = card.right;
+            edgeT = card.top;
+            edgeB = card.bottom;
+            edge.setShader(new LinearGradient(edgeL, edgeT, edgeR, edgeB, second, cfg.accent, Shader.TileMode.CLAMP));
+        }
+        float breath = 0.5f + 0.5f * (float) Math.sin(age / 1000f * 2.4f);
+        for (int i = 3; i >= 1; i--) {
+            float g = i * 2.5f;
+            tmp.set(card.left - g, card.top - g, card.right + g, card.bottom + g);
+            edge.setStrokeWidth(4f);
+            edge.setAlpha((int) ((22 + 34 * breath) * (4 - i) / 3f));
+            c.drawRoundRect(tmp, 24f + g, 24f + g, edge);
+        }
+        fill.setColor(surface);
+        c.drawRoundRect(card, 24f, 24f, fill);
+        edge.setStrokeWidth(2.5f);
+        edge.setAlpha(255);
+        c.drawRoundRect(card, 24f, 24f, edge);
+    }
+
+    /** Punkt-Ring wie bei CPU und GPU, ein heller Schweif läuft herum; innen das Symbol der Anfrage. */
+    private void drawBadge(Canvas c, float cx, float cy, long age) {
+        float pos = age / 1000f * 0.55f % 1f * RING;
+        for (int i = 0; i < RING; i++) {
+            double w = Math.PI * 2 * i / RING - Math.PI / 2;
+            float behind = (pos - i + RING) % RING, glow = Math.max(0f, 1f - behind / (RING * 0.7f));
+            int tone = Colors.lerp(second, cfg.accent, Math.abs(i * 2f / RING - 1f));
+            fill.setColor(Colors.lerp(Colors.lerp(surface, tone, 0.28f), tone, glow));
+            c.drawCircle(cx + 24f * (float) Math.cos(w), cy + 24f * (float) Math.sin(w), 2.6f + 0.9f * glow, fill);
+        }
+        line.setColor(Colors.TEXT);
+        line.setStrokeWidth(3.2f);
+        if ("permission".equals(ask.kind)) {        // Eingabezeichen >_
+            c.drawLine(cx - 9f, cy - 7f, cx - 2f, cy, line);
+            c.drawLine(cx - 2f, cy, cx - 9f, cy + 7f, line);
+            c.drawLine(cx + 2f, cy + 8f, cx + 10f, cy + 8f, line);
+        } else if ("plan".equals(ask.kind)) {       // Liste
+            for (int i = -1; i <= 1; i++) c.drawLine(cx - 9f, cy + i * 7f, cx + (i == 1 ? 3f : 9f), cy + i * 7f, line);
+        } else {
+            label.setTextSize(27f);
+            label.setColor(Colors.TEXT);
+            c.drawText("?", cx, cy + 9.5f, label);
+        }
+    }
+
+    /** @param rim Farbe des Rands (0 = keiner). */
+    private void button(Canvas c, RectF r, String s, int bg, int fg, int rim, int icon, boolean down, float a) {
+        tmp.set(r);
+        if (down) tmp.inset(3f, 3f);
+        fill.setColor(Colors.lerp(surface, down ? Colors.lerp(bg, Colors.TEXT, 0.25f) : bg, a));
+        c.drawRoundRect(tmp, 17f, 17f, fill);
+        if (rim != 0) {
+            tmp.inset(1f, 1f);
+            line.setStrokeWidth(2f);
+            line.setColor(Colors.alpha(rim, a));
+            c.drawRoundRect(tmp, 16f, 16f, line);
+        }
+        fg = Colors.alpha(fg, a);
+        label.setTextSize(20f);
+        label.setColor(fg);
+        float w = r.width() - 28f, tw = label.measureText(s), cy = r.centerY();
+        if (icon != NONE) {
+            c.drawText(s, r.centerX() + 15f, cy + 7f, label);
+            float ix = r.centerX() - tw / 2f - 9f;
+            line.setStrokeWidth(4f);
+            line.setColor(fg);
+            if (icon == CHECK) {
+                c.drawLine(ix - 9f, cy + 1f, ix - 3f, cy + 7f, line);
+                c.drawLine(ix - 3f, cy + 7f, ix + 9f, cy - 7f, line);
+            } else {
+                c.drawLine(ix - 6f, cy - 6f, ix + 6f, cy + 6f, line);
+                c.drawLine(ix + 6f, cy - 6f, ix - 6f, cy + 6f, line);
+            }
+            return;
+        }
+        if (tw <= w) {
+            c.drawText(s, r.centerX(), cy + 7f, label);
             return;
         }
         label.setTextSize(16f);      // lange Antwort: zwei Zeilen
         List<String> l = wrap(s, label, w);
         if (l.size() == 1) {
-            c.drawText(l.get(0), r.centerX(), r.centerY() + 6f, label);
+            c.drawText(l.get(0), r.centerX(), cy + 6f, label);
             return;
         }
-        String second = l.get(1);
-        if (l.size() > 2) second = fit(second + " " + l.get(2), label, w);
-        c.drawText(l.get(0), r.centerX(), r.centerY() - 4f, label);
-        c.drawText(second, r.centerX(), r.centerY() + 16f, label);
+        String two = l.get(1);
+        if (l.size() > 2) two = fit(two + " " + l.get(2), label, w);
+        c.drawText(l.get(0), r.centerX(), cy - 4f, label);
+        c.drawText(two, r.centerX(), cy + 16f, label);
     }
 
     /** Zeilenumbruch an Leerzeichen, sonst mitten im Wort; es fällt nichts weg. */

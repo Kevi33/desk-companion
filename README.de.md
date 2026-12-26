@@ -336,6 +336,7 @@ einzelnen Frage zeigt ihre Antworten als Knöpfe; mehrere Fragen auf einmal oder
 
 * Der Dialog am PC steht gleichzeitig offen. **Die erste Antwort zählt**; antwortest du am PC, verschwindet das Pop-up.
 * „Genehmigen“ gilt nur für diese eine Anfrage, es wird keine dauerhafte Regel angelegt.
+* Das Pop-up nimmt die Farben der gewählten Palette an; „Ablehnen“ bleibt immer rot.
 * Langer Text lässt sich ziehen. Über 4000 Zeichen steht „Gekürzt“ dabei – dann besser am PC nachsehen.
 * In den ersten 0,7 s nimmt das Pop-up keinen Tipp an, damit nichts aus Versehen genehmigt wird.
 * **Sicherheit:** Anfrage und Antwort laufen nur über die USB-Verbindung (adb), nie über HTTP – auch nicht im LAN-Modus.

@@ -339,7 +339,7 @@ The approval pop-up (next section) is the exception: it needs the content of the
 When Claude Code needs a permission, a pop-up with a chime appears on the phone. It shows the command, file or plan and
 the buttons **Genehmigen** (approve), **Ablehnen** (deny) and **Am PC** (closes the pop-up and brings Claude to the
 front). A question with a single prompt shows its answers as buttons; several questions at once or multi-select stay on
-the PC.
+the PC. The pop-up takes on the colours of the selected palette.
 
 * The dialog on the PC is open at the same time. **The first answer wins**; if you answer on the PC, the pop-up closes.
 * Approving covers this one request only, no permanent rule is created.
