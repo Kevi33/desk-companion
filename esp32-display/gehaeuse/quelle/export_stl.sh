@@ -7,12 +7,15 @@ OS="$(command -v openscad || true)"
 [ -z "$OS" ] && [ -x /Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD ] && OS=/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD
 [ -z "$OS" ] && { echo "OpenSCAD nicht gefunden (z. B. 'sudo apt install openscad')"; exit 1; }
 one() {
-  echo "Exportiere $2.stl ..."
-  "$OS" -o "../$2.stl" -D "part=\"$1\"" crowpanel5_case.scad
+  part="$1"; name="$2"; shift 2
+  echo "Exportiere $name.stl ..."
+  "$OS" -o "../$name.stl" -D "part=\"$part\"" "$@" crowpanel5_case.scad
 }
 one calibration 1_kalibrierrahmen
 one front       2_frontschale
 one base        3_boden_mit_rueckwand
 one diffuser    4_led_diffusor_weiss
 one led_lid     5_led_traeger
+# Variante mit zusätzlichen seitlichen Öffnungen für gerade USB-C-Stecker
+one front       2_frontschale_usb_seitlich -D usb_side=true
 echo "Fertig: $(cd .. && pwd)"

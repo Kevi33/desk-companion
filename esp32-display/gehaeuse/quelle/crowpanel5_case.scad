@@ -1,16 +1,18 @@
 // =====================================================================
 //  Desk Companion – Pultgehäuse fürs Elecrow CrowPanel Advance 5" (ESP32-P4)
 //
-//  Vier Teile:
+//  Vier Teile, alles geklemmt, keine Schrauben und kein Kleber:
 //    front     Frontschale mit Displayfenster, Seitenwänden und LED-Kanal im Kinn.
-//              Die Platine wird von hinten mit 4 Schrauben befestigt.
-//    base      Boden und Rückwand in einem Stück. Die zwei Lautsprecher liegen darin
-//              mit der Membran nach unten; der Schall tritt vorne und hinten durch den
-//              Spalt über dem Tisch aus.
+//              Die Platine wird oben unter drei Nasen geschoben und unten auf zwei Zapfen gedrückt.
+//    base      Boden und Rückwand in einem Stück, wird von hinten eingeschoben. Vier federnde
+//              Zungen in der Rückwand rasten in den Seitenwänden ein, zwei Stützen halten die
+//              Platine unten auf den Zapfen. Die Lautsprecher klicken mit der Membran nach unten
+//              ein; der Schall tritt vorne und hinten durch den Spalt über dem Tisch aus.
+//              Das USB-C-Kabel (90°-Stecker) läuft innen und kommt hinten durch eine Kerbe heraus.
 //    diffuser  Milchiger Streifen vor der LED-Leiste (weiß drucken)
-//    led_lid   Träger für die LED-Leiste, schließt den Kanal von hinten
-//    calibration  dünner Rahmen zum Prüfen von Fenster und Schraublöchern
-//    all, all_back, explode  Vorschau
+//    led_lid   Träger für die LED-Leiste, rastet von hinten im Kanal ein
+//    calibration  dünner Rahmen zum Prüfen von Fenster und Zapfen
+//    all, explode  Vorschau
 //
 //  Alle Maße in mm. Platine, Glas, Löcher und Buchsen stammen aus dem STEP-Modell und der
 //  Eagle-Datei von Elecrow (V2.0), die Lautsprecher aus dem AZ-Delivery-Datenblatt.
@@ -22,7 +24,7 @@
 // =====================================================================
 
 /* [Allgemein] */
-part = "all";            // [all, all_back, explode, front, base, diffuser, led_lid, calibration]
+part = "all";            // [all, explode, front, base, diffuser, led_lid, calibration]
 tilt = 65;               // [60:1:72] Neigung des Displays zum Tisch
 
 /* [Platine – CrowPanel Advance 5"] */
@@ -39,7 +41,6 @@ active_cx = 66.0;            // Mitte der aktiven Fläche (aus Glasmitte und Pro
 active_cy = 42.6;
 usb_y = [31.5, 48.5];        // USB 2.0, UART0
 usb_z = 1.6;                 // Buchsenmitte über der Platinen-Rückseite
-power_y = 61.5;
 buttons = [[4.2, 33.64], [4.2, 27.14]];   // BOOT, RESET
 button_z = 4.5;
 
@@ -47,18 +48,17 @@ button_z = 4.5;
 spk_l = 70;
 spk_w = 30;
 spk_h = 16.5;
-spk_hole_l = 62.5;
-spk_hole_w = 23.5;
 spk_mem = [42, 27.5];        // Oval der Membran
 spk_mem_off = 4.7;           // Membran sitzt zur Kabelseite versetzt
 spk_play = 0.8;              // Luft in Länge und Breite (Toleranz ±0,5)
 spk_mid = 4;                 // Platz zwischen den Lautsprechern (Kabelausgang)
+spk_clip_h = 15.9;           // Höhe, ab der die Klemmschrägen greifen (größer = lockerer)
 spk_x0 = 39;                 // Vorderkante der Lautsprecher ab Gehäuse-Vorderkante (davor: GPIO-Stecker)
 
 /* [LED-Leiste] */
 led_w = 12;                  // Breite des Streifens (10 oder 12 mm)
 led_slot_h = 6;              // sichtbarer Lichtstreifen
-led_slot_l = 138;            // 20 LEDs bei 144/m = 139 mm
+led_slot_l = 140;            // 20 LEDs bei 144/m = 139 mm
 
 /* [Gehäuse] */
 wall = 2.4;
@@ -73,8 +73,15 @@ gap_h = 4;                   // Schallspalt unter dem Boden
 floor_t = 3;
 back_t = 2.4;
 fit = 0.3;                   // Spiel zwischen den Teilen
-usb_open = [14, 9];          // Öffnung für das Steckergehäuse
-pilot = 2.6;                 // Kernloch für selbstschneidende M3
+lip = 1.6;                   // Rand der Seitenwände hinter der Rückwand (hält die Rastzungen)
+snap = 0.9;                  // Eingriff der Rastzungen
+
+/* [USB-C-Kabel] */
+usb_room = 12;               // Platz innen neben der Platine für den 90°-Stecker
+usb_side = false;            // true: zusätzlich Öffnungen in der Seitenwand für gerade Stecker
+usb_open = [14, 9];
+cable_w = 11;                // Kerbe in der Rückwand für das Flachkabel
+cable_t = 4;
 $fn = 48;
 eps = 0.01;
 
@@ -82,9 +89,11 @@ eps = 0.01;
 a = 90 - tilt;                                   // Rücklage gegen die Senkrechte
 sa = sin(a);
 ca = cos(a);
-CW = 2 * (wall + 2 * fit + spk_l + spk_play) + spk_mid;
+CW = pcb_w + 2 * (usb_room + wall);
 CH = pcb_y + pcb_h + 0.5 + wall;
-R = spk_x0 + spk_w + spk_play + back_t;          // Tiefe am Tisch
+Xi = spk_x0 + spk_w + spk_play;                  // Rückwand innen
+Xr = Xi + back_t;                                // Rückwand außen
+R = Xr + lip;                                    // Tiefe am Tisch
 px = (CW - pcb_w) / 2;
 z_pf = front_t + glass_gap + glass_t;            // Platine Vorderseite
 z_pb = z_pf + pcb_t;                             // Platine Rückseite
@@ -94,24 +103,25 @@ led_in = led_w + 1.2;                            // Kanal innen (hinten, für de
 led_z = 11;                                      // Vorderkante Träger
 led_lid_t = 1.6;
 led_wall = 1.2;
-led_x0 = 4.4;
+led_x0 = wall + 4.2;                             // innerhalb der Schienen, sonst ginge der Träger nicht hinein
 led_end = led_z + led_lid_t + 0.8;               // Kanal-Hinterkante
 led_y0 = 7.6;                                    // Kanal innen unten
 led_cy = led_y0 + led_in / 2;
 flange_t = 1.0;
 
-rail_w = 7;                                      // schmaler als der Spalt neben der Platine
+rail_w = 3.5;
 base_x0 = (led_end + floor_y * sa) / ca + 0.6;   // Vorderkante Boden
-col_w = px - 0.5 - wall;                         // Schraubsäulen neben der Platine
-col_h = 10;
-col_x = wall + col_w / 2;
-col_yy = CH - wall - col_h / 2;                  // Säulenmitte (schräg)
 function tY(y, X) = (y - X * sa) / ca;           // Höhe über Tisch, wo die Linie y=const die Tiefe X hat
-col_Y = tY(col_yy, R - back_t);
-fix_X = 26;                                      // Schrauben Boden <-> Schiene
-fix_x = wall + 4.5;
 spk_cX = spk_x0 + (spk_w + spk_play) / 2;
-spk_cx = wall + 2 * fit + (spk_l + spk_play) / 2;
+spk_cx = CW / 2 - spk_mid / 2 - (spk_l + spk_play) / 2;
+xe = wall + fit;                                 // Seitenkante der Rückwand
+arm_t = 1.8;                                     // Rastzungen: Dicke, Schlitz
+arm_s = 1.6;
+arm_up = [46, 68];                               // obere Zunge: Wurzel, Spitze (Höhe über Tisch)
+arm_lo = [25, floor_y + 1.2];                    // untere Zunge
+hook_up = [59, 66.5];                            // Haken daran
+hook_lo = [floor_y + 1.6, floor_y + 8.6];
+cable_y = 30;                                    // Unterkante Kabelkerbe
 
 // ------------------------------------------------------------------ Hilfen
 module rrect(w, h, r) { translate([r, r]) offset(r) square([w - 2 * r, h - 2 * r]); }
@@ -143,10 +153,14 @@ module led_channel_inner() {
     translate([led_x0, led_y0 + 0.5, front_t]) cube([CW - 2 * led_x0, led_in - 1, led_end]);
     translate([led_x0, led_y0, led_z]) cube([CW - 2 * led_x0, led_in, 20]);
 }
-module led_bumps() {   // halten den Träger, 0,45 mm Überstand
-    for (x = [20, CW / 2, CW - 20], s = [0, 1])
-        translate([x - 4, s ? led_y0 + led_in + eps : led_y0 - eps, led_z + led_lid_t + 0.4]) rotate([90, 0, 90])
-            linear_extrude(8) polygon(s ? [[0, -0.35], [-0.45, 0], [0, 0.4]] : [[0, -0.35], [0.45, 0], [0, 0.4]]);
+module bump_pair(y0, h, z) {   // kleine Rastkeile oben und unten im Kanal
+    for (x = [CW * 0.15, CW * 0.38, CW * 0.62, CW * 0.85], s = [0, 1])
+        translate([x - 4, s ? y0 + h + eps : y0 - eps, z]) rotate([90, 0, 90])
+            linear_extrude(8) polygon(s ? [[0, 0], [-0.45, 0.35], [0, 0.9]] : [[0, 0], [0.45, 0.35], [0, 0.9]]);
+}
+module led_bumps() {
+    bump_pair(led_y0, led_in, led_z + led_lid_t + 0.1);
+    bump_pair(led_y0 + 0.5, led_in - 1, front_t + flange_t + 0.1);   // halten den Diffusor
 }
 
 module pcb_boss_cut() {   // Freiraum fürs Glas
@@ -169,11 +183,25 @@ module pcb_bosses(z0) {
         pcb_boss_cut();
     }
 }
-module pcb_pilots() { for (h = holes) translate([px + h[0], pcb_y + h[1], 1.0]) cylinder(d = pilot, h = 20); }
+module pcb_pins() {   // unten: Zapfen durch die Platinenlöcher
+    for (h = [holes[0], holes[1]]) translate([px + h[0], pcb_y + h[1], z_pf - eps]) {
+        cylinder(d = 2.9, h = pcb_t - 0.4);
+        translate([0, 0, pcb_t - 0.4]) cylinder(d1 = 2.9, d2 = 1.9, h = 0.5);
+    }
+}
+module pcb_lugs() {   // oben: Nasen an der Decke, die Platine liegt an der 45°-Schräge an
+    y = CH - wall;
+    z = z_pb + 0.1 - 0.5;
+    for (x = [20, 66, 108]) translate([px + x - 6, 0, 0]) rotate([90, 0, 90])
+        linear_extrude(12) polygon([[y + eps, z], [y - 1.9, z + 1.9], [y - 1.9, z + 2.6], [y + eps, z + 4.5]]);
+}
 
 module side_port(y, z, w, h, r) {   // Öffnung in der Seitenwand mit den USB-Buchsen
     translate([CW - wall - 1, y, z]) rotate([90, 0, 90]) linear_extrude(wall + 2) translate([-w / 2, -h / 2]) rrect(w, h, r);
 }
+
+// Rasttasche in der Seitenwand (links; rechts per both())
+module latch_pocket(Y) { tbox([wall - 1.3, wall + 1], [Xi - 0.6, Xr + 0.1], [Y[0] - 0.7, Y[1] + 0.7]); }
 
 module front() {
     difference() {
@@ -187,40 +215,32 @@ module front() {
                 outer();
                 union() {
                     led_channel_outer();
-                    // Schienen: tragen den Boden und stehen auf dem Tisch
-                    to_slant() both() tbox([wall - eps, wall + rail_w], [0, R], [0, gap_h]);
-                    // Säulen für die Schrauben der Rückwand
-                    intersection() {
-                        both() translate([wall - eps, CH - wall - col_h, front_t - eps]) cube([col_w, col_h + eps, 200]);
-                        to_slant() tbox([-1, CW + 1], [-5, R - back_t], [0, 200]);
+                    to_slant() both() {
+                        // Schienen: tragen den Boden und stehen auf dem Tisch
+                        tbox([wall - eps, wall + rail_w], [0, R], [0, gap_h]);
+                        // Leisten über dem Boden: er kann vorne nicht abheben
+                        hull() {
+                            tbox([wall - eps, wall + eps], [base_x0 - 5, 35], [floor_y + 0.25, floor_y + 2.4]);
+                            tbox([wall - eps, wall + 2.6], [base_x0 + 1, 33], [floor_y + 0.25, floor_y + 2]);
+                        }
+                        // Anschläge für die Rückwand
+                        for (Y = [[38, 43], [70, 74]]) translate([0, 0, Y[0]]) linear_extrude(Y[1] - Y[0])
+                            polygon([[wall - eps, -(Xi - 7)], [wall + 3.2, -(Xi - 2)], [wall + 3.2, -Xi], [wall - eps, -Xi]]);
                     }
+                    pcb_lugs();
                 }
             }
             pcb_bosses(front_t - eps);
+            pcb_pins();
         }
         led_channel_inner();
         window();
-        pcb_pilots();
         // Lichtschlitz
         translate([CW / 2, led_cy, -1]) linear_extrude(front_t + 2) slot2(led_slot_l, led_slot_h);
         // Schallspalt vorne
         translate([16, -1, -1]) linear_extrude(front_t + 2) offset(-1) offset(1) square([CW - 32, gap_h - 0.4 + 1]);
-        // USB-C, Power-Schalter
-        for (y = usb_y) side_port(pcb_y + y, z_pb + usb_z, usb_open[0], usb_open[1], 2.5);
-        side_port(pcb_y + power_y, z_pb + 3, 8, 6.5, 2);
-        to_slant() {
-            both() {
-                // Rückwand-Schrauben
-                translate([col_x, -(R - back_t) - 1, col_Y]) rotate([-90, 0, 0]) cylinder(d = pilot, h = 13);
-                // Boden-Schrauben, von unten versenkt
-                translate([fix_x, -fix_X, -1]) cylinder(d = 3.4, h = 10);
-                translate([fix_x, -fix_X, -eps]) cylinder(d1 = 6.6, d2 = 3.4, h = 1.7);
-                // Zugang zu den äußeren Lautsprecher-Schrauben
-                for (s = [-1, 1]) translate([spk_cx - spk_hole_l / 2, -(spk_cX + s * spk_hole_w / 2), -1]) cylinder(d = 6.8, h = gap_h + 1.5);
-                // Mulden für Klebefüße (Ø 8)
-                for (X = [13, spk_cX]) translate([wall + 3.8, -X, -1]) cylinder(d = 8.4, h = 1.8);
-            }
-        }
+        if (usb_side) for (y = usb_y) side_port(pcb_y + y, z_pb + usb_z, usb_open[0], usb_open[1], 2.5);
+        to_slant() both() { latch_pocket(hook_up); latch_pocket(hook_lo); }
     }
     led_bumps();
 }
@@ -235,59 +255,95 @@ module grille() {
     }
 }
 back_top = tY(CH - wall, R) - 0.5;
-module base_body() {
-    x0 = wall + fit;
-    x1 = CW - wall - fit;
-    tbox([x0, x1], [base_x0, R], [gap_h, floor_y]);
-    // Rückwand; unten bis zur Schienen-Oberkante, damit der Spalt offen bleibt
-    tbox([x0, x1], [R - back_t, R], [gap_h, back_top]);
-    // Leisten vor den Lautsprechern (Ecken frei für die Laschen)
-    both() tbox([spk_cx - 21, spk_cx + 21], [spk_x0 - 1.6, spk_x0], [floor_y - eps, floor_y + 6]);
+// Haken einer Rastzunge: vorn flach ansteigend, hinten gerade, unten angeschrägt
+module latch_hook(Y) {
+    o = fit + snap;
+    prof = [[xe + eps, -Xi], [xe - o, -(Xr - 0.8)], [xe - o, -Xr], [xe + eps, -Xr]];
+    hull() {
+        translate([0, 0, Y[0] + o]) linear_extrude(Y[1] - Y[0] - o) polygon(prof);
+        translate([xe, -Xr, Y[0]]) cube([eps, back_t, eps]);
+    }
+}
+module latch_cut() {   // Schlitze, die die Zungen freistellen
+    x = [xe + arm_t, xe + arm_t + arm_s];
+    tbox(x, [Xi - 1, Xr + 1], [arm_up[0], arm_up[1] + 1.2]);
+    tbox([-1, x[1]], [Xi - 1, Xr + 1], [arm_up[1], arm_up[1] + 1.2]);
+    tbox(x, [Xi - 1, Xr + 1], [floor_y, arm_lo[0]]);
+    tbox([-1, x[1]], [Xi + eps, Xr + 1], [floor_y, arm_lo[1]]);
+}
+// Klemme am Lautsprecher, Profil (Abstand von der Anlagefläche, Höhe)
+module clip_nose() { polygon([[-eps, spk_clip_h], [1.4, spk_clip_h + 1.4], [1.4, spk_clip_h + 1.9], [-eps, spk_clip_h + 4.4]]); }
+module speaker_clips() {
+    both() {
+        // vorn zwei federnde Arme
+        for (x = [-22, 9]) translate([spk_cx + x - 5, -spk_x0, floor_y - eps]) rotate([90, 0, 90]) linear_extrude(10) {
+            translate([0, 0]) square([1.5, spk_clip_h + 3.4]);
+            polygon([[1.4, 0], [3.5, 0], [1.4, 2.5]]);
+            mirror([1, 0]) clip_nose();
+        }
+        // hinten feste Nase an der Rückwand
+        translate([spk_cx - 25, -Xi, floor_y]) rotate([90, 0, 90]) linear_extrude(50) clip_nose();
+        // außen Anschläge an den Ecken
+        for (X = [[spk_x0 + 0.5, spk_x0 + 6], [Xi - 6, Xi + eps]])
+            tbox([spk_cx - (spk_l + spk_play) / 2 - 1.8, spk_cx - (spk_l + spk_play) / 2], X, [floor_y - eps, floor_y + 6]);
+        // Leiste vorn zwischen den Armen
+        tbox([spk_cx - 11, spk_cx - 2], [spk_x0 - 1.5, spk_x0], [floor_y - eps, floor_y + 5]);
+    }
     // Mitte: Anschlag vorn, Versteifung hinten; dazwischen gehen die Kabel hinaus
     tbox([CW / 2 - 1.7, CW / 2 + 1.7], [spk_x0 - 1.6, spk_x0 + 5], [floor_y - eps, floor_y + 6]);
     translate([CW / 2 - 1.7, 0, 0]) rotate([90, 0, 90]) linear_extrude(3.4)
-        polygon([[-R + back_t - eps, floor_y - eps], [-R + back_t + 9, floor_y - eps], [-R + back_t + 9, floor_y + 6], [-R + back_t - eps, floor_y + 40]]);
-    // Gewindedome für die Schienen-Schrauben
-    both() translate([fix_x, -fix_X, floor_y - eps]) cylinder(d = 8, h = 6);
+        polygon([[-Xi - eps, floor_y - eps], [-Xi + 9, floor_y - eps], [-Xi + 9, floor_y + 6], [-Xi - eps, floor_y + 40]]);
+}
+// Stützen vom Boden bis an die Platinen-Rückseite (untere Ecken)
+module pcb_posts() {
+    zc = z_pb + 0.15;
+    for (x = [px + 0.8, px + pcb_w - 5.8]) intersection() {
+        to_table() translate([x, 0, 0]) rotate([90, 0, 90]) linear_extrude(5)
+            polygon([[pcb_y + 0.6, zc], [pcb_y + 5.5, zc], [pcb_y + 5.5, zc + 60], [-40, zc + 60], [-40, 14.4], [pcb_y - 2.4, 14.4]]);
+        tbox([0, CW], [0, 33], [floor_y - eps, 60]);
+    }
 }
 module base() {
     difference() {
-        base_body();
+        union() {
+            tbox([xe, CW - xe], [base_x0, Xr], [gap_h, floor_y]);
+            // Rückwand; unten bis zur Schienen-Oberkante, damit der Spalt offen bleibt
+            tbox([xe, CW - xe], [Xi, Xr], [gap_h, back_top]);
+            both() { latch_hook(hook_up); latch_hook(hook_lo); }
+            speaker_clips();
+            pcb_posts();
+        }
         both() {
             translate([spk_cx + spk_mem_off, -spk_cX, 0]) {
                 translate([0, 0, gap_h - 1]) linear_extrude(floor_t + 2) grille();
                 translate([0, 0, floor_y - 0.8]) linear_extrude(2) slot2(spk_mem[0] + 1.5, spk_mem[1] + 0.5);
             }
-            // Lautsprecher-Schrauben von unten, Mutter auf der Lasche
-            for (i = [-1, 1], s = [-1, 1]) translate([spk_cx + i * spk_hole_l / 2, -(spk_cX + s * spk_hole_w / 2), gap_h]) {
-                translate([0, 0, -1]) cylinder(d = 3.4, h = 10);
-                translate([0, 0, -eps]) cylinder(d1 = 6.6, d2 = 3.4, h = 1.7);
-            }
-            translate([fix_x, -fix_X, gap_h - 1]) cylinder(d = pilot, h = 8);
-            // Rückwand-Schrauben
-            translate([col_x, -R - 1, col_Y]) rotate([-90, 0, 0]) cylinder(d = 3.4, h = 10);
-            translate([col_x, -R - eps, col_Y]) rotate([-90, 0, 0]) cylinder(d1 = 6.6, d2 = 3.4, h = 1.7);
+            latch_cut();
+        }
+        // Kabelkerbe, zur Seite offen: Kabel einlegen, dann Boden einschieben
+        hull() {
+            tbox([CW - xe - cable_w, CW], [Xi - 1, Xr + 1], [cable_y + 1, cable_y + cable_t - 1]);
+            tbox([CW - xe - cable_w + 1, CW], [Xi - 1, Xr + 1], [cable_y, cable_y + cable_t]);
         }
         // Lüftung
-        for (i = [-6:6]) translate([CW / 2 + i * 7, -R - 1, 58]) rotate([-90, 0, 0]) linear_extrude(back_t + 2) rotate(90) slot2(28, 3);
+        for (i = [-6:6]) translate([CW / 2 + i * 7, -R - 1, 58]) rotate([-90, 0, 0]) linear_extrude(10) rotate(90) slot2(28, 3);
         // BOOT und RESET mit einem Stift erreichbar
         for (i = [0, 1]) {
             y = pcb_y + buttons[i][1];
             z = z_pb + button_z;
             bX = z * ca + y * sa;
             bY = y * ca - z * sa;
-            hY = [34.5, 27.6][i];
-            hull() for (t = [0.8, 1.2]) translate([px + buttons[i][0], -bX - t * (R - back_t / 2 - bX), bY + t * (hY - bY)]) sphere(d = 4.4);
+            hY = [35, 28.2][i];
+            hull() for (t = [0.88, 1.12]) translate([px + buttons[i][0], -bX - t * (Xi + back_t / 2 - bX), bY + t * (hY - bY)]) sphere(d = 4.4);
+            translate([px + buttons[i][0] + 5, -Xr + 0.5, hY]) rotate([90, 0, 0])
+                linear_extrude(2) text(["BOOT", "RESET"][i], size = 3.6, valign = "center", font = "Liberation Sans:style=Bold");
         }
-        // Beschriftung neben den Tastenlöchern
-        for (i = [0, 1]) translate([px + buttons[i][0] + 5, -R + 0.5, [34.5, 27.6][i]]) rotate([90, 0, 0])
-            linear_extrude(2) text(["BOOT", "RESET"][i], size = 3.6, valign = "center", font = "Liberation Sans:style=Bold");
     }
 }
 
 // ================================================================== Kleinteile
 module diffuser() {   // Flansch aufs Bett, sichtbare Fläche oben
-    linear_extrude(flange_t) translate([-(led_slot_l + 3) / 2, -(led_in - 1.6) / 2]) rrect(led_slot_l + 3, led_in - 1.6, 1);
+    linear_extrude(flange_t) translate([-(led_slot_l + 3) / 2, -(led_in - 1.3) / 2]) rrect(led_slot_l + 3, led_in - 1.3, 1);
     linear_extrude(flange_t + front_t) slot2(led_slot_l - 0.4, led_slot_h - 0.4);
 }
 module led_lid() {
@@ -305,8 +361,8 @@ module calibration() {
             pcb_bosses(1.2 - eps);
         }
         window();
-        for (h = holes) translate([px + h[0], pcb_y + h[1], -1]) cylinder(d = pilot, h = 20);
     }
+    pcb_pins();
 }
 
 // ================================================================== Vorschau
@@ -320,6 +376,7 @@ module dummy_board() {
         color("#ddd") for (x = [30.5, 88, 104]) translate([x, 2.1, z_pb]) cube([8, 8.5, 5.6]);          // SPK-R, BAT, SPK-L
         color("#222") translate([45.6, 4, z_pb]) cube([20, 5.2, 16.5]);                                 // GPIO mit Dupont-Steckern
         color("#ddd") translate([126, 9.5, z_pb]) cube([5.9, 15, 7.8]);                                 // UART3
+        color("#fff") translate([132.2, usb_y[1] - 19, z_pb + usb_z - 3.3]) cube([10.9, 24, 6.6]);        // 90°-Stecker an UART0
     }
 }
 module dummy_speakers() {
