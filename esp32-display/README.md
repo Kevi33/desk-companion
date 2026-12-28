@@ -19,18 +19,15 @@ nur am USB-Kabel des PCs und startet in 1–2 s.
   ob das Panel das mitmacht, zeigt erst das echte Board.
 - Touch: GT911 (I2C 0x5D/0x14), bis zu 5 Finger.
 - Koprozessor STC8H1K (I2C 0x2F): Hintergrundlicht (PWM 0–100), Freigabe des Verstärkers, Touch-Reset.
-- Ton: Verstärker NS4168 (I2S) mit Lautsprecheranschluss „SPK“ (PH2.0, 2-polig). Ein Lautsprecher liegt nicht
-  bei. Bestellt ist der AZDelivery-Minilautsprecher 3 W / 8 Ω mit JST-PH2.0-Stecker. Damit laufen die
-  Hinweistöne wie beim Handy (`Chime.java`: Glaston bei Alert, hellerer Ton bei Limit-Reset bzw. Build fertig).
-- Zwei Lautsprecher: Der Nutzer hat zwei der AZDelivery-Lautsprecher. Der NS4168 ist ein Mono-Verstärker mit nur
-  einem Ausgang. Beide Lautsprecher parallel an „SPK“ ergeben 4 Ω; dafür ist der NS4168 ausgelegt (2,5 W an 5 V).
-  Beide spielen dann denselben Ton, und es wird etwas lauter. Polung bei beiden gleich, sonst löschen sie sich aus.
-  Echtes Stereo bräuchte einen zweiten I2S-Verstärker (z. B. MAX98357A) an freien Pins, für Hinweistöne unnötig.
-- Lautsprecher-Maße (laut AZ-Delivery-Datenblatt): 70 × 30 × 16,5 mm ohne Laschen, ca. 23 g, Kabel 420 mm.
-  Er steckt in einer eigenen geschlossenen Kunststoffbox mit vier Schraublaschen; das Gehäuse braucht also nur
-  Schallöffnungen vor der ovalen Membran und Schraubpunkte, keinen eigenen Resonanzraum. Laschenabstand und
-  Lochdurchmesser stehen nicht im Datenblatt – am echten Teil nachmessen. Ob der weiße Stecker wirklich PH2.0
-  (2 mm Raster) ist, an der „SPK“-Buchse prüfen.
+- Ton: zwei Verstärker NS4168 (I2S), je einer für „SPK-L“ und „SPK-R“ (PH2.0, 2-polig). Lautsprecher liegen nicht
+  bei. Damit laufen die Hinweistöne wie beim Handy (`Chime.java`: Glaston bei Alert, hellerer Ton bei Limit-Reset
+  bzw. Build fertig).
+- Zwei Lautsprecher: AZDelivery-Minilautsprecher 3 W / 8 Ω mit JST-PH2.0-Stecker, einer an „SPK-L“, einer an
+  „SPK-R“. Nicht parallel an eine Buchse klemmen. Laut Schaltplan (V1.0 bis V2.0) hängen beide Verstärker an denselben
+  I2S-Leitungen und sind am CTRL-Pin unterschiedlich beschaltet (Kanalwahl), also echtes Stereo; am Board nachhören.
+- Lautsprecher-Maße (laut AZ-Delivery-Datenblatt): 70 × 30 × 16,5 mm, Schraublöcher Ø 3,2 im Raster 62,5 × 23,5 mm,
+  ca. 23 g, Kabel 300–420 mm. Er steckt in einer eigenen geschlossenen Kunststoffbox; das Gehäuse braucht also keinen
+  eigenen Resonanzraum. Ob der weiße Stecker wirklich PH2.0 (2 mm Raster) ist, an der „SPK“-Buchse prüfen.
 - LED-Leiste (geplant, ersetzt die LEDs des Xperia): adressierbarer Streifen WS2812B oder SK6812 mit 5 V, dicht
   (144 LEDs/m), z. B. 15–20 cm (≈ 22–29 LEDs). Der ESP32-P4 treibt ihn über RMT (`espressif/led_strip`); ein
   Bild für 30 LEDs dauert unter 1 ms, 60 Bilder/s sind leicht. Anzeigen wie in `LedController.java`
@@ -41,7 +38,8 @@ nur am USB-Kabel des PCs und startet in 1–2 s.
 - Zwei USB-C-Buchsen: UART-Adapter (Flashen und Verbindung zur Bridge) und USB 2.0 Device (Logs der Firmware).
 - Strom: 5 V / 2 A laut Hersteller. Ein normaler USB-A-Port am PC liefert oft nur 0,5–0,9 A. Besser ist ein
   USB-C-Port am PC oder ein Hub mit eigenem Netzteil.
-- Maße 131 × 80 × 15 mm, aktive Fläche 108 × 65 mm, M3-Befestigungslöcher ringsum.
+- Maße 132 × 80,3 × 15 mm (laut STEP-Modell; im Shop 131 × 80), aktive Fläche 108 × 65 mm, vier M3-Löcher im Raster
+  126 × 74,3 mm.
 - Je nach Board-Version steckt ein ESP32-P4 in Revision 1.x (V1.0) oder 3.x (V2.0). Die beiden brauchen
   getrennte Builds (siehe unten).
 - Beispiele des Herstellers:
@@ -69,8 +67,7 @@ am Gerät getestet.
   - [x] Einstellungen (Kategorien, Schalter, −/+ mit Halten, Auswahlliste, Änderungen als `set` an die Bridge)
   - [ ] Clip-Editor
   - [ ] Auswahl
-- [ ] Gehäuse fürs 5"-Board: Platz für zwei Lautsprecher (je 70 × 30 × 16,5 mm plus Laschen, mit Schallöffnungen) und eine LED-Leiste mit
-      milchigem Streifen davor; Öffnungen für beide USB-C-Buchsen
+- [x] Gehäuse fürs 5"-Board entworfen ([gehaeuse/](gehaeuse/README.md)), noch nicht gedruckt
 - [ ] LED-Leiste (WS2812B/SK6812) in der Firmware
 
 ## Am echten Board prüfen
